@@ -295,6 +295,124 @@ BaseException___cause___set(PyObject *self, PyObject *arg, void *Py_UNUSED(conte
     return return_value;
 }
 
+static int
+StopIteration_init_impl(PyStopIterationObject *self, PyObject *args);
+
+static int
+StopIteration_init(PyObject *self, PyObject *args, PyObject *kwargs)
+{
+    int return_value = -1;
+    PyObject *__clinic_args = NULL;
+
+    if (!_PyArg_NoKeywords("StopIteration", kwargs)) {
+        goto exit;
+    }
+    __clinic_args = args;
+    return_value = StopIteration_init_impl((PyStopIterationObject *)self, __clinic_args);
+
+exit:
+    return return_value;
+}
+
+static PyObject *
+StopIteration_vectorcall(PyObject *type, PyObject *const *args,
+    size_t nargsf, PyObject *kwnames)
+{
+    PyObject *return_value = NULL;
+    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
+    PyObject *self;
+    int _result;
+    PyObject *__clinic_args = NULL;
+
+    assert(_PyType_CAST(type)->tp_init == StopIteration_init);
+    /* Make sure the type object is immutable: the generated
+     * vectorcall doesn't deal e.g. with users reassigning __init__. */
+    assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
+    if (!_PyArg_NoKwnames("StopIteration", kwnames)) {
+        goto exit;
+    }
+    __clinic_args = PyTuple_FromArray(args, nargs);
+    if (__clinic_args == NULL) {
+        goto exit;
+    }
+    self = _PyType_CAST(type)->tp_new(_PyType_CAST(type),
+        (PyObject *)&_Py_SINGLETON(tuple_empty), NULL);
+    if (self == NULL) {
+        goto exit;
+    }
+    _result = StopIteration_init_impl((PyStopIterationObject *)self, __clinic_args);
+    if (_result != 0) {
+        Py_DECREF(self);
+        goto exit;
+    }
+    return_value = self;
+
+exit:
+    /* Cleanup for args */
+    Py_XDECREF(__clinic_args);
+
+    return return_value;
+}
+
+static int
+SystemExit_init_impl(PySystemExitObject *self, PyObject *args);
+
+static int
+SystemExit_init(PyObject *self, PyObject *args, PyObject *kwargs)
+{
+    int return_value = -1;
+    PyObject *__clinic_args = NULL;
+
+    if (!_PyArg_NoKeywords("SystemExit", kwargs)) {
+        goto exit;
+    }
+    __clinic_args = args;
+    return_value = SystemExit_init_impl((PySystemExitObject *)self, __clinic_args);
+
+exit:
+    return return_value;
+}
+
+static PyObject *
+SystemExit_vectorcall(PyObject *type, PyObject *const *args,
+    size_t nargsf, PyObject *kwnames)
+{
+    PyObject *return_value = NULL;
+    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
+    PyObject *self;
+    int _result;
+    PyObject *__clinic_args = NULL;
+
+    assert(_PyType_CAST(type)->tp_init == SystemExit_init);
+    /* Make sure the type object is immutable: the generated
+     * vectorcall doesn't deal e.g. with users reassigning __init__. */
+    assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
+    if (!_PyArg_NoKwnames("SystemExit", kwnames)) {
+        goto exit;
+    }
+    __clinic_args = PyTuple_FromArray(args, nargs);
+    if (__clinic_args == NULL) {
+        goto exit;
+    }
+    self = _PyType_CAST(type)->tp_new(_PyType_CAST(type),
+        (PyObject *)&_Py_SINGLETON(tuple_empty), NULL);
+    if (self == NULL) {
+        goto exit;
+    }
+    _result = SystemExit_init_impl((PySystemExitObject *)self, __clinic_args);
+    if (_result != 0) {
+        Py_DECREF(self);
+        goto exit;
+    }
+    return_value = self;
+
+exit:
+    /* Cleanup for args */
+    Py_XDECREF(__clinic_args);
+
+    return return_value;
+}
+
 PyDoc_STRVAR(BaseExceptionGroup_derive__doc__,
 "derive($self, excs, /)\n"
 "--\n"
@@ -697,4 +815,4 @@ AttributeError_vectorcall(PyObject *type, PyObject *const *args,
 
 #define BASEEXCEPTION___CAUSE___GETSETDEF {"__cause__", (getter)BaseException___cause___get, (setter)BaseException___cause___set, NULL},
 
-/*[clinic end generated code: output=c8eaffee13bc041d input=a9049054013a1b77]*/
+/*[clinic end generated code: output=01338e74ef1c48ba input=a9049054013a1b77]*/

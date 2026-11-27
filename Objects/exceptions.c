@@ -27,8 +27,10 @@ class BaseExceptionGroup "PyBaseExceptionGroupObject *" "&PyExc_BaseExceptionGro
 class ImportError "PyImportErrorObject *" "&PyExc_ImportError"
 class NameError "PyNameErrorObject *" "&PyExc_NameError"
 class AttributeError "PyAttributeErrorObject *" "&PyExc_AttributeError"
+class StopIteration "PyStopIterationObject *" "&PyExc_StopIteration"
+class SystemExit "PySystemExitObject *" "&PyExc_SystemExit"
 [clinic start generated code]*/
-/*[clinic end generated code: output=da39a3ee5e6b4b0d input=fce4682940ab8948]*/
+/*[clinic end generated code: output=da39a3ee5e6b4b0d input=e297a3eb2ad10e30]*/
 
 
 static struct _Py_exc_state*
@@ -727,15 +729,23 @@ PyStopIterationObject_CAST(PyObject *self)
     return (PyStopIterationObject *)self;
 }
 
+/*[clinic input]
+@vectorcall
+StopIteration.__init__ as StopIteration_init
+
+    self: self(type="PyStopIterationObject *", always_reject_kwargs=True)
+    *args: tuple
+
+[clinic start generated code]*/
+
 static int
-StopIteration_init(PyObject *op, PyObject *args, PyObject *kwds)
+StopIteration_init_impl(PyStopIterationObject *self, PyObject *args)
+/*[clinic end generated code: output=f82c85d74672704a input=03206a71f90e3dd1]*/
 {
     Py_ssize_t size = PyTuple_GET_SIZE(args);
     PyObject *value;
 
-    if (BaseException_init(op, args, kwds) == -1)
-        return -1;
-    PyStopIterationObject *self = PyStopIterationObject_CAST(op);
+    Py_XSETREF(self->args, Py_NewRef(args));
     Py_CLEAR(self->value);
     if (size > 0)
         value = PyTuple_GET_ITEM(args, 0);
@@ -792,15 +802,23 @@ PySystemExitObject_CAST(PyObject *self)
     return (PySystemExitObject *)self;
 }
 
+/*[clinic input]
+@vectorcall
+SystemExit.__init__ as SystemExit_init
+
+    self: self(type="PySystemExitObject *", always_reject_kwargs=True)
+    *args: tuple
+
+[clinic start generated code]*/
+
 static int
-SystemExit_init(PyObject *op, PyObject *args, PyObject *kwds)
+SystemExit_init_impl(PySystemExitObject *self, PyObject *args)
+/*[clinic end generated code: output=6919a2b14de3ace1 input=8635ab001f9b08d1]*/
 {
     Py_ssize_t size = PyTuple_GET_SIZE(args);
 
-    if (BaseException_init(op, args, kwds) == -1)
-        return -1;
+    Py_XSETREF(self->args, Py_NewRef(args));
 
-    PySystemExitObject *self = PySystemExitObject_CAST(op);
     if (size == 0)
         return 0;
     if (size == 1) {
@@ -4568,6 +4586,12 @@ _PyExc_InitTypes(PyInterpreterState *interp)
         }
         else if (exc->tp_init == AttributeError_init) {
             exc->tp_vectorcall = AttributeError_vectorcall;
+        }
+        else if (exc->tp_init == StopIteration_init) {
+            exc->tp_vectorcall = StopIteration_vectorcall;
+        }
+        else if (exc->tp_init == SystemExit_init) {
+            exc->tp_vectorcall = SystemExit_vectorcall;
         }
     }
     return 0;
