@@ -28,6 +28,7 @@ typedef struct {
     PyTypeObject *d_type;
     PyObject *d_name;
     PyObject *d_qualname;
+    vectorcallfunc vectorcall;
 } PyDescrObject;
 
 #define PyDescr_COMMON PyDescrObject d_common
@@ -38,7 +39,6 @@ typedef struct {
 typedef struct {
     PyDescr_COMMON;
     PyMethodDef *d_method;
-    vectorcallfunc vectorcall;
 } PyMethodDescrObject;
 
 typedef struct {
@@ -55,7 +55,6 @@ typedef struct {
     PyDescr_COMMON;
     struct wrapperbase *d_base;
     void *d_wrapped; /* This can be any function pointer */
-    vectorcallfunc vectorcall;
 } PyWrapperDescrObject;
 
 PyAPI_FUNC(PyObject *) PyDescr_NewWrapper(PyTypeObject *,
