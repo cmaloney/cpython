@@ -7947,6 +7947,8 @@ encode_code_page_strict(UINT code_page, PyBytesWriter **writer,
     /* Create a substring so that we can get the UTF-16 representation
        of just the slice under consideration. */
     PyObject *substring;
+    Py_ssize_t prev_size = 0;
+    int reserved = 0;
     int ret = -1;
 
     assert(len > 0);
@@ -7989,12 +7991,13 @@ encode_code_page_strict(UINT code_page, PyBytesWriter **writer,
     }
     else {
         /* Extend string object */
-        Py_ssize_t n = PyBytesWriter_GetSize(*writer);
+        prev_size = PyBytesWriter_GetSize(*writer);
         if (PyBytesWriter_Grow(*writer, outsize) < 0) {
             goto done;
         }
-        out = (char*)PyBytesWriter_GetData(*writer) + n;
+        out = (char*)PyBytesWriter_GetData(*writer) + prev_size;
     }
+    reserved = 1;
 
     /* Do the conversion */
     outsize = WideCharToMultiByte(code_page, flags,
@@ -8010,6 +8013,11 @@ encode_code_page_strict(UINT code_page, PyBytesWriter **writer,
     ret = 0;
 
 done:
+    if (ret == -2 && reserved) {
+        /* encode_code_page_errors() appends to the writer: drop the bytes
+           reserved above for this chunk. Shrinking cannot fail. */
+        (void)PyBytesWriter_Resize(*writer, prev_size);
+    }
     PyMem_Free(p);
     return ret;
 
@@ -8187,8 +8195,6 @@ encode_code_page_errors(UINT code_page, PyBytesWriter **writer,
         pos = newpos;
         Py_DECREF(rep);
     }
-    /* write a NUL byte */
-    *out = 0;
     outsize = out - (char*)PyBytesWriter_GetData(*writer);
     assert(outsize <= PyBytesWriter_GetSize(*writer));
     if (PyBytesWriter_Resize(*writer, outsize) < 0) {
