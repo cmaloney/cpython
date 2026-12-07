@@ -981,7 +981,7 @@ _io__WindowsConsoleIO_readall_impl(winconsoleio *self)
 
     PyMem_Free(buf);
     if (bytes_size < (size_t)PyBytes_GET_SIZE(bytes)) {
-        if (_PyBytes_Resize(&bytes, n * sizeof(wchar_t)) < 0) {
+        if (_PyBytes_Resize(&bytes, bytes_size) < 0) {
             Py_CLEAR(bytes);
             return NULL;
         }
