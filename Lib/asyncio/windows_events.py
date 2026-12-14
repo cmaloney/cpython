@@ -404,6 +404,9 @@ class IocpProactor:
             _overlapped.INVALID_HANDLE_VALUE, NULL, 0, concurrency)
         self._cache = {}
         self._registered = weakref.WeakSet()
+        # Handles whose operations queue no completion packet when they
+        # succeed immediately (FILE_SKIP_COMPLETION_PORT_ON_SUCCESS).
+        self._skip_on_success = weakref.WeakSet()
         self._unregistered = []
         self._stopped_serving = weakref.WeakSet()
 
@@ -695,9 +698,13 @@ class IocpProactor:
         if obj not in self._registered:
             self._registered.add(obj)
             _overlapped.CreateIoCompletionPort(obj.fileno(), self._iocp, 0, 0)
-            # XXX We could also use SetFileCompletionNotificationModes()
-            # to avoid sending notifications to completion port of ops
-            # that succeed immediately.
+            # Sends to a connected stream socket nearly always succeed
+            # immediately; without this each one also queues a completion
+            # packet that _poll() has to dequeue and discard.
+            if (isinstance(obj, socket.socket)
+                    and obj.type == socket.SOCK_STREAM
+                    and _overlapped.SkipCompletionPortOnSuccess(obj.fileno())):
+                self._skip_on_success.add(obj)
 
     def _register(self, ov, obj, callback):
         self._check_closed()
@@ -713,14 +720,20 @@ class IocpProactor:
             # work.  We cannot take this short cut if we need the
             # NumberOfBytes, CompletionKey values returned by
             # PostQueuedCompletionStatus().
+            # An operation that succeeded immediately on a handle in
+            # _skip_on_success queues no packet: there is nothing to wait for.
+            skip = ov.error == 0 and obj in self._skip_on_success
             try:
                 value = callback(None, None, ov)
             except OSError as e:
                 f.set_exception(e)
             else:
                 f.set_result(value)
-            # Even if GetOverlappedResult() was called, we have to wait for the
-            # notification of the completion in GetQueuedCompletionStatus().
+            if skip:
+                return f
+            # Otherwise, even if GetOverlappedResult() was called, we have to
+            # wait for the notification of the completion in
+            # GetQueuedCompletionStatus().
             # Register the overlapped operation to keep a reference to the
             # OVERLAPPED object, otherwise the memory is freed and Windows may
             # read uninitialized memory.

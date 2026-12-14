@@ -245,6 +245,47 @@ _overlapped_CreateIoCompletionPort_impl(PyObject *module, HANDLE FileHandle,
 }
 
 /*[clinic input]
+_overlapped.SkipCompletionPortOnSuccess
+
+    handle as Socket: HANDLE
+    /
+
+Queue no completion packet for operations that succeed immediately.
+
+Enables FILE_SKIP_COMPLETION_PORT_ON_SUCCESS for the socket, which must
+already be associated with a completion port.  Returns False, changing
+nothing, when the socket's Winsock provider does not return IFS handles
+(a layered service provider): the mode is not reliable there.
+[clinic start generated code]*/
+
+static PyObject *
+_overlapped_SkipCompletionPortOnSuccess_impl(PyObject *module, HANDLE Socket)
+/*[clinic end generated code: output=b213f5e06a9f469b input=1f8b9ef3a2e91cf0]*/
+{
+    WSAPROTOCOL_INFOW info;
+    int len = sizeof(info);
+    BOOL ret;
+
+    if (getsockopt((SOCKET)Socket, SOL_SOCKET, SO_PROTOCOL_INFOW,
+                   (char *)&info, &len) != 0) {
+        return SetFromWindowsErr(WSAGetLastError());
+    }
+    if (!(info.dwServiceFlags1 & XP1_IFS_HANDLES)) {
+        Py_RETURN_FALSE;
+    }
+
+    Py_BEGIN_ALLOW_THREADS
+    ret = SetFileCompletionNotificationModes(
+        Socket, FILE_SKIP_COMPLETION_PORT_ON_SUCCESS);
+    Py_END_ALLOW_THREADS
+
+    if (!ret) {
+        return SetFromWindowsErr(0);
+    }
+    Py_RETURN_TRUE;
+}
+
+/*[clinic input]
 _overlapped.GetQueuedCompletionStatus
 
     port as CompletionPort: HANDLE
@@ -2017,6 +2058,7 @@ static PyType_Spec overlapped_type_spec = {
 
 static PyMethodDef overlapped_functions[] = {
     _OVERLAPPED_CREATEIOCOMPLETIONPORT_METHODDEF
+    _OVERLAPPED_SKIPCOMPLETIONPORTONSUCCESS_METHODDEF
     _OVERLAPPED_GETQUEUEDCOMPLETIONSTATUS_METHODDEF
     _OVERLAPPED_POSTQUEUEDCOMPLETIONSTATUS_METHODDEF
     _OVERLAPPED_FORMATMESSAGE_METHODDEF
