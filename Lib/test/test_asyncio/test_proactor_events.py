@@ -90,6 +90,17 @@ class ProactorSocketTransportTests(test_utils.TestCase):
         self.assertEqual(read(self.buffer_size * 2), tr.max_size)
         self.assertEqual(read(1), self.buffer_size)
 
+    def test_loop_reading_completed_after_close(self):
+        for buf in (b'data', b''):
+            res = self.loop.create_future()
+            res.set_result(buf)
+            tr = self.socket_transport()
+            tr._read_fut = res
+            tr._force_close(None)
+            tr._loop_reading(res)
+            self.assertFalse(self.protocol.data_received.called)
+            self.assertFalse(self.protocol.eof_received.called)
+
     @unittest.skipIf(sys.flags.optimize, "Assertions are disabled in optimized mode")
     def test_loop_reading_no_data(self):
         res = self.loop.create_future()

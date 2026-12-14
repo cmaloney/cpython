@@ -2,4 +2,6 @@ Fix :class:`asyncio.ProactorEventLoop` transports passing a :class:`bytearray`
 instead of :class:`bytes` to :meth:`asyncio.Protocol.data_received` for data
 that arrived while reading was paused. Transports no longer keep a 64 KiB read
 buffer for their lifetime, and read up to 256 KiB at a time, as
-:class:`asyncio.SelectorEventLoop` does, while data keeps arriving.
+:class:`asyncio.SelectorEventLoop` does, while data keeps arriving. Data or end
+of file from a read that completed just before the transport was closed is no
+longer delivered after the close.

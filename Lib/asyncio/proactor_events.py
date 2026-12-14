@@ -291,6 +291,9 @@ class _ProactorReadPipeTransport(_ProactorBasePipeTransport,
                 assert self._read_fut is fut or (self._read_fut is None and
                                                  self._closing)
                 self._read_fut = None
+                if self._closing:
+                    # close() could not cancel a read that had completed
+                    return
                 if fut.done():
                     # deliver data later in "finally" clause
                     data = fut.result()
