@@ -109,6 +109,8 @@ PyDoc_STRVAR(complex_new__doc__,
 "complex(real=0, imag=0)\n"
 "--\n"
 "\n"
+"complex(arg, /)\n"
+"\n"
 "Create a complex number from a string or numbers.\n"
 "\n"
 "If a string is given, parse it as a complex number.\n"
@@ -247,4 +249,4 @@ complex_from_number(PyObject *type, PyObject *number)
 
     return return_value;
 }
-/*[clinic end generated code: output=e783dea66d57810e input=a9049054013a1b77]*/
+/*[clinic end generated code: output=65c90c951eaa9b72 input=a9049054013a1b77]*/
