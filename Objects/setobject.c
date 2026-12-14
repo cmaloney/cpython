@@ -1356,7 +1356,7 @@ set_update_lock_held(PySetObject *so, PyObject *other)
 }
 
 // set_update for a `so` that is only visible to the current thread
-static int
+static Py_ALWAYS_INLINE int
 set_update_local(PySetObject *so, PyObject *other)
 {
     assert(Py_REFCNT(so) == 1);
