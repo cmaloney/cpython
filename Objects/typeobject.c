@@ -11168,39 +11168,42 @@ slot_tp_iternext(PyObject *self)
 }
 
 /* Like slot_tp_iternext(), for a caller that clears StopIteration at once
-   (a for loop, next(it, default)). If __next__ is a Python function, a bare
-   "raise StopIteration" in it may return NULL without setting an exception,
-   which tp_iternext allows; see RAISE_VARARGS. */
+   (a for loop, next(it, default), list(), PyIter_Next()). If __next__ is a
+   Python function, raising StopIteration in it may return NULL without
+   setting an exception, which tp_iternext allows; see RAISE_VARARGS and
+   _PyIter_QuietIternext(). */
 PyObject *
-_PyType_IterNextQuiet(PyThreadState *tstate, PyObject *self)
+_PyType_IterNextQuiet(PyObject *self)
 {
     assert(Py_TYPE(self)->tp_iternext == slot_tp_iternext);
-    PyObject *stack[1] = {self};
-    PyObject *retval = NULL;
+    PyThreadState *tstate = _PyThreadState_GET();
+    PyObject *retval;
     _PyCStackRef cref;
     _PyThreadState_PushCStackRef(tstate, &cref);
-    int unbound = lookup_method(self, &_Py_ID(__next__), &cref.ref);
-    if (unbound >= 0) {
-        PyObject *func = PyStackRef_AsPyObjectBorrow(cref.ref);
-        if (unbound && PyFunction_Check(func)
-            && ((PyFunctionObject *)func)->vectorcall == _PyFunction_Vectorcall)
-        {
-            // The __next__ frame will sit on an entry frame whose previous
-            // frame is this one. Call it directly: _Py_CheckFunctionResult()
-            // would reject NULL without an exception.
-            _PyThreadStateImpl *ts = (_PyThreadStateImpl *)tstate;
-            _PyInterpreterFrame *saved = ts->stopiter_quiet_parent;
-            ts->stopiter_quiet_parent = tstate->current_frame;
-            retval = _PyFunction_Vectorcall(func, stack, 1, NULL);
-            ts->stopiter_quiet_parent = saved;
-        }
-        else {
-            retval = vectorcall_unbound(tstate, unbound, func, stack, 1);
-        }
+    _PyType_LookupStackRefAndVersion(Py_TYPE(self), &_Py_ID(__next__), &cref.ref);
+    PyObject *func = PyStackRef_IsNull(cref.ref) ? NULL : PyStackRef_AsPyObjectBorrow(cref.ref);
+    if (func != NULL && PyFunction_Check(func)
+        && ((PyFunctionObject *)func)->vectorcall == _PyFunction_Vectorcall)
+    {
+        // The __next__ frame will sit on an entry frame whose previous
+        // frame is this one. Call it directly: _Py_CheckFunctionResult()
+        // would reject NULL without an exception.
+        _PyThreadStateImpl *ts = (_PyThreadStateImpl *)tstate;
+        _PyInterpreterFrame *saved = ts->stopiter_quiet_parent;
+        ts->stopiter_quiet_parent = tstate->current_frame;
+        PyObject *stack[1] = {self};
+        EVAL_CALL_STAT_INC(EVAL_CALL_SLOT);
+        retval = _PyFunction_Vectorcall(func, stack, 1, NULL);
+        ts->stopiter_quiet_parent = saved;
+    }
+    else {
+        retval = slot_tp_iternext(self);
     }
     _PyThreadState_PopCStackRef(tstate, &cref);
     return retval;
 }
+
+const iternextfunc _PyType_SlotTpIternext = slot_tp_iternext;
 
 int
 _PyType_HasSlotTpIternext(PyTypeObject *type)

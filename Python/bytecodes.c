@@ -1532,8 +1532,9 @@ dummy_func(
             assert(oparg < 3);
             PyObject *cause = oparg == 2 ? PyStackRef_AsPyObjectSteal(args[1]) : NULL;
             PyObject *exc = oparg > 0 ? PyStackRef_AsPyObjectSteal(args[0]) : NULL;
-            if (exc == PyExc_StopIteration && oparg == 1
-                && can_quiet_stopiteration(tstate, frame, this_instr)) {
+            if (oparg == 1 && (exc == PyExc_StopIteration
+                               || Py_IS_TYPE(exc, (PyTypeObject *)PyExc_StopIteration))
+                && can_quiet_stopiteration(tstate, frame, this_instr, exc)) {
                 // The caller clears StopIteration at once and nothing else
                 // can see it: return NULL without creating it.
                 Py_DECREF(exc);

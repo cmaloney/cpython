@@ -11173,8 +11173,9 @@
             assert(oparg < 3);
             PyObject *cause = oparg == 2 ? PyStackRef_AsPyObjectSteal(args[1]) : NULL;
             PyObject *exc = oparg > 0 ? PyStackRef_AsPyObjectSteal(args[0]) : NULL;
-            if (exc == PyExc_StopIteration && oparg == 1
-                && can_quiet_stopiteration(tstate, frame, this_instr)) {
+            if (oparg == 1 && (exc == PyExc_StopIteration
+                               || Py_IS_TYPE(exc, (PyTypeObject *)PyExc_StopIteration))
+                && can_quiet_stopiteration(tstate, frame, this_instr, exc)) {
                 stack_pointer += -oparg;
                 ASSERT_WITHIN_STACK_BOUNDS(__FILE__, __LINE__);
                 _PyFrame_SetStackPointer(frame, stack_pointer);

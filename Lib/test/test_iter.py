@@ -483,6 +483,43 @@ class TestCase(unittest.TestCase):
         self.assertEqual(next(Helper(0), 'end'), 'end')
         self.assertEqual(log, ['caught', 'caught'])
 
+    def test_python_next_raise_instance(self):
+        # raise StopIteration(value): the consumers that drop the value.
+        class It:
+            def __init__(self, n):
+                self.i = 0
+                self.n = n
+            def __iter__(self):
+                return self
+            def __next__(self):
+                if self.i >= self.n:
+                    raise StopIteration(self.i)
+                self.i += 1
+                return self.i
+        self.assertEqual([x for x in It(3)], [1, 2, 3])
+        self.assertEqual(list(It(3)), [1, 2, 3])
+        self.assertEqual(tuple(It(3)), (1, 2, 3))
+        self.assertEqual(sum(It(3)), 6)
+        self.assertEqual(next(It(0), 'end'), 'end')
+        with self.assertRaises(StopIteration) as cm:
+            next(It(0))
+        self.assertEqual(cm.exception.value, 0)
+
+        # An instance someone else holds is raised as usual: it gets a
+        # traceback.
+        held = StopIteration()
+        class Held(It):
+            def __next__(self):
+                raise held
+        self.assertEqual(list(Held(0)), [])
+        self.assertIsNotNone(held.__traceback__)
+
+        # Each item comes from a C iterator: the PyIter_Next() callers.
+        self.assertEqual(sorted(It(3), reverse=True), [3, 2, 1])
+        self.assertEqual(set(It(3)), {1, 2, 3})
+        self.assertEqual(max(It(3)), 3)
+        self.assertEqual(','.join(map(str, It(3))), '1,2,3')
+
     def test_python_next_bare_raise_monitoring(self):
         class It:
             def __iter__(self):

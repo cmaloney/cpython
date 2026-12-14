@@ -18,6 +18,7 @@
 #include "pycore_pystate.h"       // _PyThreadState_GET()
 #include "pycore_pythonrun.h"     // _Py_SourceAsString()
 #include "pycore_tuple.h"         // _PyTuple_Recycle()
+#include "pycore_typeobject.h"    // _PyIter_QuietIternext()
 
 #include "clinic/bltinmodule.c.h"
 
@@ -1753,12 +1754,9 @@ builtin_next(PyObject *self, PyObject *const *args, Py_ssize_t nargs)
         return NULL;
     }
 
-    if (nargs > 1 && _PyType_HasSlotTpIternext(Py_TYPE(it))) {
-        res = _PyType_IterNextQuiet(_PyThreadState_GET(), it);
-    }
-    else {
-        res = (*Py_TYPE(it)->tp_iternext)(it);
-    }
+    // With a default, StopIteration is never shown, so it need not be made.
+    res = (nargs > 1 ? _PyIter_QuietIternext(Py_TYPE(it))
+                     : Py_TYPE(it)->tp_iternext)(it);
     if (res != NULL) {
         return res;
     } else if (nargs > 1) {
