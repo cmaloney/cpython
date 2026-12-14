@@ -1622,14 +1622,14 @@ class DSLParser:
         signature = self.format_docstring_signature(f, params)
         if overloads := [o for o in f.overloads if o.docstring]:
             # The primary signature is only the text signature if it also
-            # takes the calls of the overloads.
+            # takes the calls of the overloads; a forced one is not checked.
             rest = list(f.parameters.values())[1:]
             required = [p for p in rest
                         if not p.is_optional() and not p.is_variable_length()]
             max_args = (sys.maxsize if any(p.is_vararg() for p in rest) else
                         sum(p.is_positional_only() or
                             p.is_positional_or_keyword() for p in rest))
-            takes_all = (not f.docstring_only
+            takes_all = (not f.docstring_only and not f.forced_text_signature
                          and not any(p.is_keyword_only() for p in required)
                          and all(len(required) <= lo and hi <= max_args
                                  for lo, hi, _ in map(Function.overload_shape,
