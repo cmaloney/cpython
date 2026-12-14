@@ -262,4 +262,95 @@ object___dir__(PyObject *self, PyObject *Py_UNUSED(ignored))
 {
     return object___dir___impl(self);
 }
-/*[clinic end generated code: output=b55c0d257e2518d2 input=a9049054013a1b77]*/
+
+static int
+super_init_impl(PyObject *self, PyObject *su_type, PyObject *obj);
+
+static int
+super_init(PyObject *self, PyObject *args, PyObject *kwargs)
+{
+    int return_value = -1;
+    PyObject *su_type = NULL;
+    PyObject *obj = NULL;
+
+    if (!_PyArg_NoKeywords("super", kwargs)) {
+        goto exit;
+    }
+    if (!_PyArg_CheckPositional("super", PyTuple_GET_SIZE(args), 0, 2)) {
+        goto exit;
+    }
+    if (PyTuple_GET_SIZE(args) < 1) {
+        goto skip_optional;
+    }
+    su_type = PyTuple_GET_ITEM(args, 0);
+    if (PyTuple_GET_SIZE(args) < 2) {
+        goto skip_optional;
+    }
+    obj = PyTuple_GET_ITEM(args, 1);
+skip_optional:
+    return_value = super_init_impl(self, su_type, obj);
+
+exit:
+    return return_value;
+}
+
+static PyObject *
+super_vectorcall(PyObject *type, PyObject *const *args,
+    size_t nargsf, PyObject *kwnames)
+{
+    PyObject *return_value = NULL;
+    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
+    PyObject *self;
+    int _result;
+    PyObject *su_type = NULL;
+    PyObject *obj = NULL;
+
+    assert(_PyType_CAST(type)->tp_init == super_init);
+    /* Make sure the type object is immutable: the generated
+     * vectorcall doesn't deal e.g. with users reassigning __init__. */
+    assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
+    if (!_PyArg_NoKwnames("super", kwnames)) {
+        goto exit;
+    }
+    if (!_PyArg_CheckPositional("super", nargs, 0, 2)) {
+        goto exit;
+    }
+    if (nargs < 1) {
+        goto skip_optional;
+    }
+    su_type = args[0];
+    if (nargs < 2) {
+        goto skip_optional;
+    }
+    obj = args[1];
+skip_optional:
+    assert(_PyType_CAST(type)->tp_new == PyType_GenericNew);
+    assert(_PyType_CAST(type)->tp_alloc == PyType_GenericAlloc);
+    self = PyType_GenericAlloc(_PyType_CAST(type), 0);
+    if (self == NULL) {
+        goto exit;
+    }
+    _result = super_init_impl((PyObject *)self, su_type, obj);
+    if (_result != 0) {
+        Py_DECREF(self);
+        goto exit;
+    }
+    return_value = self;
+
+exit:
+    return return_value;
+}
+
+#define SUPER_INIT_TYPE_FIELDS \
+    .tp_init = super_init, \
+    .tp_alloc = PyType_GenericAlloc, \
+    .tp_new = PyType_GenericNew, \
+    .tp_vectorcall = super_vectorcall,
+
+#define SUPER_INIT_TYPE_SLOTS \
+    {Py_tp_init, super_init}, \
+    {Py_tp_alloc, PyType_GenericAlloc}, \
+    {Py_tp_new, PyType_GenericNew}, \
+    {Py_tp_vectorcall, super_vectorcall},
+
+/*[clinic end generated code: output=312a9420ebb0f22f input=a9049054013a1b77]*/

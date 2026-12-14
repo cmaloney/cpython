@@ -34,8 +34,9 @@
 /*[clinic input]
 class type "PyTypeObject *" "&PyType_Type"
 class object "PyObject *" "&PyBaseObject_Type"
+class super "PyObject *" "&PySuper_Type" generic_new
 [clinic start generated code]*/
-/*[clinic end generated code: output=da39a3ee5e6b4b0d input=4b94608d231c434b]*/
+/*[clinic end generated code: output=da39a3ee5e6b4b0d input=13d41ecece35fd94]*/
 
 #include "clinic/typeobject.c.h"
 
@@ -13260,26 +13261,26 @@ super_init_without_args(_PyInterpreterFrame *cframe, PyTypeObject **type_p,
     return 0;
 }
 
-static int super_init_impl(PyObject *self, PyTypeObject *type, PyObject *obj);
+/*[clinic input]
+@vectorcall
+super.__init__ as super_init
+    self: self(always_reject_kwargs=True)
+    type as su_type: object = NULL
+    obj: object = NULL
+    /
+[clinic start generated code]*/
 
 static int
-super_init(PyObject *self, PyObject *args, PyObject *kwds)
+super_init_impl(PyObject *self, PyObject *su_type, PyObject *obj)
+/*[clinic end generated code: output=3f1283e9025eff40 input=ae8e88f2d2942380]*/
 {
-    PyTypeObject *type = NULL;
-    PyObject *obj = NULL;
-
-    if (!_PyArg_NoKeywords("super", kwds))
-        return -1;
-    if (!PyArg_ParseTuple(args, "|O!O:super", &PyType_Type, &type, &obj))
-        return -1;
-    if (super_init_impl(self, type, obj) < 0) {
+    if (su_type != NULL && !PyType_Check(su_type)) {
+        PyErr_Format(PyExc_TypeError,
+                     "super() argument 1 must be a type, not %.200s",
+                     Py_TYPE(su_type)->tp_name);
         return -1;
     }
-    return 0;
-}
-
-static inline int
-super_init_impl(PyObject *self, PyTypeObject *type, PyObject *obj) {
+    PyTypeObject *type = (PyTypeObject *)su_type;
     superobject *su = superobject_CAST(self);
     PyTypeObject *obj_type = NULL;
     if (type == NULL) {
@@ -13349,47 +13350,6 @@ super_traverse(PyObject *self, visitproc visit, void *arg)
     return 0;
 }
 
-static PyObject *
-super_vectorcall(PyObject *self, PyObject *const *args,
-    size_t nargsf, PyObject *kwnames)
-{
-    assert(PyType_Check(self));
-    if (!_PyArg_NoKwnames("super", kwnames)) {
-        return NULL;
-    }
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
-    if (!_PyArg_CheckPositional("super()", nargs, 0, 2)) {
-        return NULL;
-    }
-    PyTypeObject *type = NULL;
-    PyObject *obj = NULL;
-    PyTypeObject *self_type = (PyTypeObject *)self;
-    PyObject *su = self_type->tp_alloc(self_type, 0);
-    if (su == NULL) {
-        return NULL;
-    }
-    // 1 or 2 argument form super().
-    if (nargs != 0) {
-        PyObject *arg0 = args[0];
-        if (!PyType_Check(arg0)) {
-            PyErr_Format(PyExc_TypeError,
-                "super() argument 1 must be a type, not %.200s", Py_TYPE(arg0)->tp_name);
-            goto fail;
-        }
-        type = (PyTypeObject *)arg0;
-    }
-    if (nargs == 2) {
-        obj = args[1];
-    }
-    if (super_init_impl(su, type, obj) < 0) {
-        goto fail;
-    }
-    return su;
-fail:
-    Py_DECREF(su);
-    return NULL;
-}
-
 PyTypeObject PySuper_Type = {
     PyVarObject_HEAD_INIT(&PyType_Type, 0)
     "super",                                    /* tp_name */
@@ -13428,9 +13388,6 @@ PyTypeObject PySuper_Type = {
     super_descr_get,                            /* tp_descr_get */
     0,                                          /* tp_descr_set */
     0,                                          /* tp_dictoffset */
-    super_init,                                 /* tp_init */
-    PyType_GenericAlloc,                        /* tp_alloc */
-    PyType_GenericNew,                          /* tp_new */
-    PyObject_GC_Del,                            /* tp_free */
-    .tp_vectorcall = super_vectorcall,
+    SUPER_INIT_TYPE_FIELDS
+    .tp_free = PyObject_GC_Del,
 };
