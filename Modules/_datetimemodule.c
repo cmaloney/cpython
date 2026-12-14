@@ -349,6 +349,13 @@ class datetime.timezone "PyDateTime_TimeZone *" "&PyDateTime_TimeZoneType"
 [clinic start generated code]*/
 /*[clinic end generated code: output=da39a3ee5e6b4b0d input=c54b9adf60082f0d]*/
 
+static int date_new_predispatch(PyTypeObject *, PyObject *const *,
+                                Py_ssize_t, Py_ssize_t, PyObject **);
+static int time_new_predispatch(PyTypeObject *, PyObject *const *,
+                                Py_ssize_t, Py_ssize_t, PyObject **);
+static int datetime_new_predispatch(PyTypeObject *, PyObject *const *,
+                                    Py_ssize_t, Py_ssize_t, PyObject **);
+
 #include "clinic/_datetimemodule.c.h"
 
 
@@ -3212,17 +3219,20 @@ date_from_pickle(PyTypeObject *type, PyObject *state)
     return (PyObject *)me;
 }
 
-static PyObject *
-date_new(PyTypeObject *type, PyObject *args, PyObject *kw)
+/* Check for invocation from pickle with __getstate__ state */
+static int
+date_new_predispatch(PyTypeObject *type, PyObject *const *args,
+                     Py_ssize_t nargs, Py_ssize_t Py_UNUSED(nkwargs),
+                     PyObject **result)
 {
-    /* Check for invocation from pickle with __getstate__ state */
-    if (PyTuple_GET_SIZE(args) == 1) {
-        PyObject *state = PyTuple_GET_ITEM(args, 0);
+    if (nargs == 1) {
+        PyObject *state = args[0];
         if (PyBytes_Check(state)) {
             if (PyBytes_GET_SIZE(state) == _PyDateTime_DATE_DATASIZE &&
                 MONTH_IS_SANE(PyBytes_AS_STRING(state)[2]))
             {
-                return date_from_pickle(type, state);
+                *result = date_from_pickle(type, state);
+                return 1;
             }
         }
         else if (PyUnicode_Check(state)) {
@@ -3238,19 +3248,20 @@ date_new(PyTypeObject *type, PyObject *args, PyObject *kw)
                             "a date object. "
                             "pickle.load(data, encoding='latin1') is assumed.");
                     }
-                    return NULL;
+                    *result = NULL;
+                    return 1;
                 }
-                PyObject *self = date_from_pickle(type, state);
+                *result = date_from_pickle(type, state);
                 Py_DECREF(state);
-                return self;
+                return 1;
             }
         }
     }
-
-    return datetime_date(type, args, kw);
+    return 0;
 }
 
 /*[clinic input]
+@vectorcall predispatch=date_new_predispatch
 @classmethod
 datetime.date.__new__
 
@@ -3263,7 +3274,7 @@ Concrete date type.
 
 static PyObject *
 datetime_date_impl(PyTypeObject *type, int year, int month, int day)
-/*[clinic end generated code: output=6654caa3dea7d518 input=fd1bac0658690455]*/
+/*[clinic end generated code: output=6654caa3dea7d518 input=2ed47d4e301831c3]*/
 {
     return new_date_ex(year, month, day, type);
 }
@@ -4121,8 +4132,9 @@ static PyTypeObject PyDateTime_DateType = {
     0,                                                  /* tp_dictoffset */
     0,                                                  /* tp_init */
     0,                                                  /* tp_alloc */
-    date_new,                                           /* tp_new */
+    datetime_date,                                      /* tp_new */
     0,                                                  /* tp_free */
+    .tp_vectorcall = datetime_date_vectorcall,
 };
 
 /*
@@ -4727,21 +4739,21 @@ time_from_pickle(PyTypeObject *type, PyObject *state, PyObject *tzinfo)
     return (PyObject *)me;
 }
 
-static PyObject *
-time_new(PyTypeObject *type, PyObject *args, PyObject *kw)
+/* Check for invocation from pickle with __getstate__ state */
+static int
+time_new_predispatch(PyTypeObject *type, PyObject *const *args,
+                      Py_ssize_t nargs, Py_ssize_t Py_UNUSED(nkwargs),
+                      PyObject **result)
 {
-    /* Check for invocation from pickle with __getstate__ state */
-    if (PyTuple_GET_SIZE(args) >= 1 && PyTuple_GET_SIZE(args) <= 2) {
-        PyObject *state = PyTuple_GET_ITEM(args, 0);
-        PyObject *tzinfo = Py_None;
-        if (PyTuple_GET_SIZE(args) == 2) {
-            tzinfo = PyTuple_GET_ITEM(args, 1);
-        }
+    if (nargs >= 1 && nargs <= 2) {
+        PyObject *state = args[0];
+        PyObject *tzinfo = nargs == 2 ? args[1] : Py_None;
         if (PyBytes_Check(state)) {
             if (PyBytes_GET_SIZE(state) == _PyDateTime_TIME_DATASIZE &&
                 (0x7F & ((unsigned char) (PyBytes_AS_STRING(state)[0]))) < 24)
             {
-                return time_from_pickle(type, state, tzinfo);
+                *result = time_from_pickle(type, state, tzinfo);
+                return 1;
             }
         }
         else if (PyUnicode_Check(state)) {
@@ -4757,19 +4769,20 @@ time_new(PyTypeObject *type, PyObject *args, PyObject *kw)
                             "a time object. "
                             "pickle.load(data, encoding='latin1') is assumed.");
                     }
-                    return NULL;
+                    *result = NULL;
+                    return 1;
                 }
-                PyObject *self = time_from_pickle(type, state, tzinfo);
+                *result = time_from_pickle(type, state, tzinfo);
                 Py_DECREF(state);
-                return self;
+                return 1;
             }
         }
     }
-
-    return datetime_time(type, args, kw);
+    return 0;
 }
 
 /*[clinic input]
+@vectorcall predispatch=time_new_predispatch
 @classmethod
 datetime.time.__new__
 
@@ -4790,7 +4803,7 @@ a tzinfo subclass. The remaining arguments may be ints.
 static PyObject *
 datetime_time_impl(PyTypeObject *type, int hour, int minute, int second,
                    int microsecond, PyObject *tzinfo, int fold)
-/*[clinic end generated code: output=f06bb4315225e7f6 input=0148df5e8138fe7b]*/
+/*[clinic end generated code: output=f06bb4315225e7f6 input=cda04520338e7b68]*/
 {
     return new_time_ex2(hour, minute, second, microsecond, tzinfo, fold, type);
 }
@@ -5428,8 +5441,9 @@ static PyTypeObject PyDateTime_TimeType = {
     0,                                          /* tp_dictoffset */
     0,                                          /* tp_init */
     time_alloc,                                 /* tp_alloc */
-    time_new,                                   /* tp_new */
+    datetime_time,                              /* tp_new */
     0,                                          /* tp_free */
+    .tp_vectorcall = datetime_time_vectorcall,
 };
 
 /*
@@ -5529,21 +5543,21 @@ datetime_from_pickle(PyTypeObject *type, PyObject *state, PyObject *tzinfo)
     return (PyObject *)me;
 }
 
-static PyObject *
-datetime_new(PyTypeObject *type, PyObject *args, PyObject *kw)
+/* Check for invocation from pickle with __getstate__ state */
+static int
+datetime_new_predispatch(PyTypeObject *type, PyObject *const *args,
+                          Py_ssize_t nargs, Py_ssize_t Py_UNUSED(nkwargs),
+                          PyObject **result)
 {
-    /* Check for invocation from pickle with __getstate__ state */
-    if (PyTuple_GET_SIZE(args) >= 1 && PyTuple_GET_SIZE(args) <= 2) {
-        PyObject *state = PyTuple_GET_ITEM(args, 0);
-        PyObject *tzinfo = Py_None;
-        if (PyTuple_GET_SIZE(args) == 2) {
-            tzinfo = PyTuple_GET_ITEM(args, 1);
-        }
+    if (nargs >= 1 && nargs <= 2) {
+        PyObject *state = args[0];
+        PyObject *tzinfo = nargs == 2 ? args[1] : Py_None;
         if (PyBytes_Check(state)) {
             if (PyBytes_GET_SIZE(state) == _PyDateTime_DATETIME_DATASIZE &&
                 MONTH_IS_SANE(PyBytes_AS_STRING(state)[2] & 0x7F))
             {
-                return datetime_from_pickle(type, state, tzinfo);
+                *result = datetime_from_pickle(type, state, tzinfo);
+                return 1;
             }
         }
         else if (PyUnicode_Check(state)) {
@@ -5559,19 +5573,20 @@ datetime_new(PyTypeObject *type, PyObject *args, PyObject *kw)
                             "a datetime object. "
                             "pickle.load(data, encoding='latin1') is assumed.");
                     }
-                    return NULL;
+                    *result = NULL;
+                    return 1;
                 }
-                PyObject *self = datetime_from_pickle(type, state, tzinfo);
+                *result = datetime_from_pickle(type, state, tzinfo);
                 Py_DECREF(state);
-                return self;
+                return 1;
             }
         }
     }
-
-    return datetime_datetime(type, args, kw);
+    return 0;
 }
 
 /*[clinic input]
+@vectorcall predispatch=datetime_new_predispatch
 @classmethod
 datetime.datetime.__new__
 
@@ -5596,7 +5611,7 @@ static PyObject *
 datetime_datetime_impl(PyTypeObject *type, int year, int month, int day,
                        int hour, int minute, int second, int microsecond,
                        PyObject *tzinfo, int fold)
-/*[clinic end generated code: output=47983ddb47d36037 input=c7fd85dcf6fe9691]*/
+/*[clinic end generated code: output=47983ddb47d36037 input=f4ab64c2e950ae72]*/
 {
     return new_datetime_ex2(year, month, day,
                             hour, minute, second, microsecond,
@@ -7418,8 +7433,9 @@ static PyTypeObject PyDateTime_DateTimeType = {
     0,                                          /* tp_dictoffset */
     0,                                          /* tp_init */
     datetime_alloc,                             /* tp_alloc */
-    datetime_new,                               /* tp_new */
+    datetime_datetime,                          /* tp_new */
     0,                                          /* tp_free */
+    .tp_vectorcall = datetime_datetime_vectorcall,
 };
 
 /* ---------------------------------------------------------------------------
