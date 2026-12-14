@@ -5304,6 +5304,143 @@ Test_impl(PyTypeObject *type, PyObject *args)
 
 
 /*[clinic input]
+class TestGenericNew "TestObj *" "TestType" generic_new
+[clinic start generated code]*/
+/*[clinic end generated code: output=da39a3ee5e6b4b0d input=2eb28eebb2663a44]*/
+
+/*[clinic input]
+@vectorcall
+TestGenericNew.__init__
+    a: object
+[clinic start generated code]*/
+
+static int
+TestGenericNew___init___impl(TestObj *self, PyObject *a);
+
+static int
+TestGenericNew___init___helper(PyObject *self, PyObject *const *args,
+    Py_ssize_t nargs, Py_ssize_t nkw, PyObject *kwargs, PyObject *kwnames)
+{
+    int return_value = -1;
+    #if defined(Py_BUILD_CORE) && !defined(Py_BUILD_CORE_MODULE)
+
+    #define NUM_KEYWORDS 1
+    static struct {
+        PyGC_Head _this_is_not_used;
+        PyObject_VAR_HEAD
+        Py_hash_t ob_hash;
+        PyObject *ob_item[NUM_KEYWORDS];
+    } _kwtuple = {
+        .ob_base = PyVarObject_HEAD_INIT(&PyTuple_Type, NUM_KEYWORDS)
+        .ob_hash = -1,
+        .ob_item = { _Py_LATIN1_CHR('a'), },
+    };
+    #undef NUM_KEYWORDS
+    #define KWTUPLE (&_kwtuple.ob_base.ob_base)
+
+    #else  // !Py_BUILD_CORE
+    #  define KWTUPLE NULL
+    #endif  // !Py_BUILD_CORE
+
+    static const char * const _keywords[] = {"a", NULL};
+    static _PyArg_Parser _parser = {
+        .keywords = _keywords,
+        .fname = "TestGenericNew",
+        .kwtuple = KWTUPLE,
+    };
+    #undef KWTUPLE
+    PyObject *argsbuf[1];
+    PyObject * const *fastargs;
+    PyObject *a;
+
+    fastargs = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
+            /*minpos*/ 1, /*maxpos*/ 1, /*minkw*/ 0, /*varpos*/ 0, argsbuf);
+    if (!fastargs) {
+        goto exit;
+    }
+    a = fastargs[0];
+    return_value = TestGenericNew___init___impl((TestObj *)self, a);
+
+exit:
+    return return_value;
+}
+
+static int
+TestGenericNew___init__(PyObject *self, PyObject *args, PyObject *kwargs)
+{
+    return TestGenericNew___init___helper(self, _PyTuple_CAST(args)->ob_item,
+        PyTuple_GET_SIZE(args),
+        kwargs ? PyDict_GET_SIZE(kwargs) : 0,
+        kwargs, NULL);
+}
+
+static PyObject *
+TestGenericNew_vectorcall(PyObject *type, PyObject *const *args,
+    size_t nargsf, PyObject *kwnames)
+{
+    PyObject *return_value = NULL;
+    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
+    PyObject *self;
+    int _result;
+    PyObject *a;
+
+    assert(_PyType_CAST(type)->tp_init == TestGenericNew___init__);
+    /* Make sure the type object is immutable: the generated
+     * vectorcall doesn't deal e.g. with users reassigning __init__. */
+    assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
+    if (kwnames != NULL || nargs < 1 || nargs > 1) {
+        assert(_PyType_CAST(type)->tp_new == PyType_GenericNew);
+        assert(_PyType_CAST(type)->tp_alloc == PyType_GenericAlloc);
+        self = PyType_GenericAlloc(_PyType_CAST(type), 0);
+        if (self == NULL) {
+            return NULL;
+        }
+        _result = TestGenericNew___init___helper(self, args, nargs,
+            kwnames ? PyTuple_GET_SIZE(kwnames) : 0,
+            NULL, kwnames);
+        if (_result != 0) {
+            Py_DECREF(self);
+            return NULL;
+        }
+        return self;
+    }
+    a = args[0];
+    assert(_PyType_CAST(type)->tp_new == PyType_GenericNew);
+    assert(_PyType_CAST(type)->tp_alloc == PyType_GenericAlloc);
+    self = PyType_GenericAlloc(_PyType_CAST(type), 0);
+    if (self == NULL) {
+        goto exit;
+    }
+    _result = TestGenericNew___init___impl((TestObj *)self, a);
+    if (_result != 0) {
+        Py_DECREF(self);
+        goto exit;
+    }
+    return_value = self;
+
+exit:
+    return return_value;
+}
+
+#define TESTGENERICNEW___INIT___TYPE_FIELDS \
+    .tp_init = TestGenericNew___init__, \
+    .tp_alloc = PyType_GenericAlloc, \
+    .tp_new = PyType_GenericNew, \
+    .tp_vectorcall = TestGenericNew_vectorcall,
+
+#define TESTGENERICNEW___INIT___TYPE_SLOTS \
+    {Py_tp_init, TestGenericNew___init__}, \
+    {Py_tp_alloc, PyType_GenericAlloc}, \
+    {Py_tp_new, PyType_GenericNew}, \
+    {Py_tp_vectorcall, TestGenericNew_vectorcall},
+
+
+static int
+TestGenericNew___init___impl(TestObj *self, PyObject *a)
+/*[clinic end generated code: output=0d7d4fefa4a92221 input=b618a21a89a95125]*/
+
+
+/*[clinic input]
 Test.__init__
     a: object
 Init method with positional or keyword arguments.

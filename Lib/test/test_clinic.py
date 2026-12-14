@@ -3526,6 +3526,25 @@ class ClinicParserTest(TestCase):
                                    function_index=2)
         self.assertTrue(func.vectorcall)
 
+    def test_vectorcall_generic_new_class(self):
+        block = """
+            module m
+            class Foo "FooObject *" "Foo_Type" generic_new
+            @vectorcall
+            Foo.__init__
+        """
+        func = self.parse_function(block, signatures_in_block=3,
+                                   function_index=2)
+        self.assertTrue(func.cls.generic_new)
+
+    def test_class_invalid_argument(self):
+        err = "class: invalid argument 'bogus'"
+        block = """
+            module m
+            class Foo "FooObject *" "Foo_Type" bogus
+        """
+        self.expect_failure(block, err, lineno=1)
+
     def test_vectorcall_on_new(self):
         block = """
             module m

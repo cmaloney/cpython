@@ -4,9 +4,9 @@ preserve
 
 #if defined(Py_BUILD_CORE) && !defined(Py_BUILD_CORE_MODULE)
 #  include "pycore_gc.h"          // PyGC_Head
+#  include "pycore_runtime.h"     // _Py_ID()
 #endif
 #include "pycore_modsupport.h"    // _PyArg_UnpackKeywords()
-#include "pycore_runtime.h"       // _Py_SINGLETON()
 
 PyDoc_STRVAR(mappingproxy_new__doc__,
 "mappingproxy(mapping)\n"
@@ -270,8 +270,9 @@ property_vectorcall(PyObject *type, PyObject *const *args,
      * vectorcall doesn't deal e.g. with users reassigning __init__. */
     assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
     if (kwnames != NULL || nargs > 4) {
-        self = _PyType_CAST(type)->tp_new(_PyType_CAST(type),
-            (PyObject *)&_Py_SINGLETON(tuple_empty), NULL);
+        assert(_PyType_CAST(type)->tp_new == PyType_GenericNew);
+        assert(_PyType_CAST(type)->tp_alloc == PyType_GenericAlloc);
+        self = PyType_GenericAlloc(_PyType_CAST(type), 0);
         if (self == NULL) {
             return NULL;
         }
@@ -301,8 +302,9 @@ property_vectorcall(PyObject *type, PyObject *const *args,
     }
     doc = args[3];
 skip_optional:
-    self = _PyType_CAST(type)->tp_new(_PyType_CAST(type),
-        (PyObject *)&_Py_SINGLETON(tuple_empty), NULL);
+    assert(_PyType_CAST(type)->tp_new == PyType_GenericNew);
+    assert(_PyType_CAST(type)->tp_alloc == PyType_GenericAlloc);
+    self = PyType_GenericAlloc(_PyType_CAST(type), 0);
     if (self == NULL) {
         goto exit;
     }
@@ -316,4 +318,17 @@ skip_optional:
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=cd59da11d2fc4f7c input=a9049054013a1b77]*/
+
+#define PROPERTY_INIT_TYPE_FIELDS \
+    .tp_init = property_init, \
+    .tp_alloc = PyType_GenericAlloc, \
+    .tp_new = PyType_GenericNew, \
+    .tp_vectorcall = property_vectorcall,
+
+#define PROPERTY_INIT_TYPE_SLOTS \
+    {Py_tp_init, property_init}, \
+    {Py_tp_alloc, PyType_GenericAlloc}, \
+    {Py_tp_new, PyType_GenericNew}, \
+    {Py_tp_vectorcall, property_vectorcall},
+
+/*[clinic end generated code: output=ea3f69442329a4c6 input=a9049054013a1b77]*/

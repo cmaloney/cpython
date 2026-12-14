@@ -326,7 +326,8 @@ class DSLParser:
         self,
         name: str,
         typedef: str,
-        type_object: str
+        type_object: str,
+        *flags: str
     ) -> None:
         fields = name.split('.')
         name = fields.pop()
@@ -337,6 +338,11 @@ class DSLParser:
             fail(f"Already defined class {name!r}!")
 
         c = Class(name, module, cls, typedef, type_object)
+        for flag in flags:
+            if flag == 'generic_new':
+                c.generic_new = True
+            else:
+                fail(f"class: invalid argument {flag!r}")
         parent.classes[name] = c
         self.block.signatures.append(c)
 

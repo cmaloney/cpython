@@ -44,6 +44,8 @@ class Class:
     cls: Class | None
     typedef: str
     type_object: str
+    # tp_new is PyType_GenericNew and tp_alloc PyType_GenericAlloc.
+    generic_new: bool = False
 
     def __post_init__(self) -> None:
         self.parent = self.cls or self.module

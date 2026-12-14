@@ -257,15 +257,19 @@ VECTORCALL_FINALE_MARKERS_NEW: Final[dict[str, str]] = {
 # METHOD_INIT: Create self through tp_new. In vectorcall we have no tuple of
 # args and want to void constructing one so pass the empty tuple. This is okay
 # for PyType_GenericNew which ignores args.
+VECTORCALL_SELF_NEW: Final[str] = libclinic.normalize_snippet("""
+    self = _PyType_CAST(type)->tp_new(_PyType_CAST(type),
+        (PyObject *)&_Py_SINGLETON(tuple_empty), NULL);
+""")
+# A generic_new class: the vectorcall only runs for the immutable type itself,
+# so its allocator is known: call it directly.
+VECTORCALL_SELF_GENERIC_ALLOC: Final[str] = libclinic.normalize_snippet("""
+    assert(_PyType_CAST(type)->tp_new == PyType_GenericNew);
+    assert(_PyType_CAST(type)->tp_alloc == PyType_GenericAlloc);
+    self = PyType_GenericAlloc(_PyType_CAST(type), 0);
+""")
 VECTORCALL_FINALE_MARKERS_INIT: Final[dict[str, str]] = {
     "init_declarations": "PyObject *self;\nint _result;",
-    "self_alloc": libclinic.normalize_snippet("""
-        self = _PyType_CAST(type)->tp_new(_PyType_CAST(type),
-            (PyObject *)&_Py_SINGLETON(tuple_empty), NULL);
-        if (self == NULL) {{
-            goto exit;
-        }}
-    """),
     "impl_call": "_result = {c_basename}_impl({vectorcall_impl_arguments});",
     "init_result_check": libclinic.normalize_snippet("""
         if (_result != 0) {{
@@ -1622,6 +1626,12 @@ class ParseArgsCodeGen:
             return pos_code
         return [*self._check_positional('nargs'), *pos_code]
 
+    def _vectorcall_self_alloc(self) -> str:
+        if self.func.cls.generic_new:
+            return VECTORCALL_SELF_GENERIC_ALLOC
+        self.codegen.add_include('pycore_runtime.h', '_Py_SINGLETON()')
+        return VECTORCALL_SELF_NEW
+
     def _assemble_vectorcall(self, preamble: str, fields: tuple[str, ...],
                              finale: str) -> None:
         """Wrap parser code in the vectorcall prototype."""
@@ -1630,12 +1640,36 @@ class ParseArgsCodeGen:
         lines = [prototype, preamble, *fields, finale]
 
         if self.func.kind is METHOD_INIT:
-            markers = VECTORCALL_FINALE_MARKERS_INIT
-            self.codegen.add_include('pycore_runtime.h', '_Py_SINGLETON()')
+            markers = VECTORCALL_FINALE_MARKERS_INIT | {
+                "self_alloc": self._vectorcall_self_alloc() + "\n"
+                    + libclinic.normalize_snippet("""
+                        if (self == NULL) {{
+                            goto exit;
+                        }}
+                    """)}
         else:
             markers = VECTORCALL_FINALE_MARKERS_NEW
         code = libclinic.linear_format("\n".join(lines), **markers)
+        if self.func.kind is METHOD_INIT and self.func.cls.generic_new:
+            code += self._type_slots()
         self.vectorcall_definition = code
+
+    def _type_slots(self) -> str:
+        """The construction slots of a generic_new type, for its definition.
+
+        TYPE_FIELDS is for a static PyTypeObject, TYPE_SLOTS for a
+        PyType_Slot array.
+        """
+        slots = [('tp_init', self.func.c_basename),
+                 ('tp_alloc', 'PyType_GenericAlloc'),
+                 ('tp_new', 'PyType_GenericNew'),
+                 ('tp_vectorcall', self.func.c_basename_vectorcall)]
+        name = self.func.c_basename.upper()
+        fields = ''.join(f' \\\n    .{slot} = {value},' for slot, value in slots)
+        entries = ''.join(f' \\\n    {{Py_{slot}, {value}}},' for slot, value in slots)
+        text = (f'\n\n#define {name}_TYPE_FIELDS{fields}\n'
+                f'\n#define {name}_TYPE_SLOTS{entries}\n')
+        return text.replace('{', '{{').replace('}', '}}')
 
     def vectorcall_body(self, *fields: str) -> None:
         """Assemble a vectorcall function that parses inline and calls the impl.
@@ -1686,13 +1720,12 @@ class ParseArgsCodeGen:
         if self.func.kind is METHOD_INIT:
             receiver = "self"
             bind_result = "_result = "
-            prologue = libclinic.normalize_snippet("""
-                self = _PyType_CAST(type)->tp_new(_PyType_CAST(type),
-                    (PyObject *)&_Py_SINGLETON(tuple_empty), NULL);
-                if (self == NULL) {{
-                    return NULL;
-                }}
-            """, indent=4)
+            prologue = libclinic.normalize_snippet(
+                self._vectorcall_self_alloc() + "\n" + libclinic.normalize_snippet("""
+                    if (self == NULL) {{
+                        return NULL;
+                    }}
+                """), indent=4)
             epilogue = libclinic.normalize_snippet("""
                 if (_result != 0) {{
                     Py_DECREF(self);

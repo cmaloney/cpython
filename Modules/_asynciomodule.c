@@ -223,9 +223,9 @@ get_asyncio_state_by_def(PyObject *self)
 
 
 /*[clinic input]
-class _asyncio.Future "FutureObj *" "&Future_Type"
+class _asyncio.Future "FutureObj *" "&Future_Type" generic_new
 [clinic start generated code]*/
-/*[clinic end generated code: output=da39a3ee5e6b4b0d input=00d3e4abca711e0f]*/
+/*[clinic end generated code: output=da39a3ee5e6b4b0d input=3e36dcc98a60e9dd]*/
 
 
 /* Get FutureIter from Future */
@@ -1734,9 +1734,7 @@ static PyType_Slot Future_slots[] = {
     {Py_tp_iter, future_new_iter},
     {Py_tp_methods, FutureType_methods},
     {Py_tp_getset, FutureType_getsetlist},
-    {Py_tp_init, _asyncio_Future___init__},
-    {Py_tp_vectorcall, _asyncio_Future_vectorcall},
-    {Py_tp_new, PyType_GenericNew},
+    _ASYNCIO_FUTURE___INIT___TYPE_SLOTS
     {Py_tp_finalize, FutureObj_finalize},
 
     // async slots
@@ -2055,9 +2053,9 @@ future_new_iter(PyObject *fut)
 
 
 /*[clinic input]
-class _asyncio.Task "TaskObj *" "&Task_Type"
+class _asyncio.Task "TaskObj *" "&Task_Type" generic_new
 [clinic start generated code]*/
-/*[clinic end generated code: output=da39a3ee5e6b4b0d input=719dcef0fcc03b37]*/
+/*[clinic end generated code: output=da39a3ee5e6b4b0d input=cacf5844332766f3]*/
 
 static int task_call_step_soon(asyncio_state *state, TaskObj *, PyObject *);
 static PyObject *task_wakeup(PyObject *op, PyObject *arg);
@@ -2954,9 +2952,7 @@ static PyType_Slot Task_slots[] = {
     {Py_tp_iter, future_new_iter},
     {Py_tp_methods, TaskType_methods},
     {Py_tp_getset, TaskType_getsetlist},
-    {Py_tp_init, _asyncio_Task___init__},
-    {Py_tp_vectorcall, _asyncio_Task_vectorcall},
-    {Py_tp_new, PyType_GenericNew},
+    _ASYNCIO_TASK___INIT___TYPE_SLOTS
     {Py_tp_finalize, TaskObj_finalize},
 
     // async slots

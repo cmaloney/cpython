@@ -4,10 +4,10 @@ preserve
 
 #if defined(Py_BUILD_CORE) && !defined(Py_BUILD_CORE_MODULE)
 #  include "pycore_gc.h"          // PyGC_Head
+#  include "pycore_runtime.h"     // _Py_ID()
 #endif
 #include "pycore_critical_section.h"// Py_BEGIN_CRITICAL_SECTION()
 #include "pycore_modsupport.h"    // _PyArg_UnpackKeywords()
-#include "pycore_runtime.h"       // _Py_SINGLETON()
 
 PyDoc_STRVAR(_asyncio_Future___init____doc__,
 "Future(*, loop=None)\n"
@@ -103,8 +103,9 @@ _asyncio_Future_vectorcall(PyObject *type, PyObject *const *args,
     /* Make sure the type object is immutable: the generated
      * vectorcall doesn't deal e.g. with users reassigning __init__. */
     assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
-    self = _PyType_CAST(type)->tp_new(_PyType_CAST(type),
-        (PyObject *)&_Py_SINGLETON(tuple_empty), NULL);
+    assert(_PyType_CAST(type)->tp_new == PyType_GenericNew);
+    assert(_PyType_CAST(type)->tp_alloc == PyType_GenericAlloc);
+    self = PyType_GenericAlloc(_PyType_CAST(type), 0);
     if (self == NULL) {
         return NULL;
     }
@@ -117,6 +118,19 @@ _asyncio_Future_vectorcall(PyObject *type, PyObject *const *args,
     }
     return self;
 }
+
+#define _ASYNCIO_FUTURE___INIT___TYPE_FIELDS \
+    .tp_init = _asyncio_Future___init__, \
+    .tp_alloc = PyType_GenericAlloc, \
+    .tp_new = PyType_GenericNew, \
+    .tp_vectorcall = _asyncio_Future_vectorcall,
+
+#define _ASYNCIO_FUTURE___INIT___TYPE_SLOTS \
+    {Py_tp_init, _asyncio_Future___init__}, \
+    {Py_tp_alloc, PyType_GenericAlloc}, \
+    {Py_tp_new, PyType_GenericNew}, \
+    {Py_tp_vectorcall, _asyncio_Future_vectorcall},
+
 
 PyDoc_STRVAR(_asyncio_Future_result__doc__,
 "result($self, /)\n"
@@ -890,8 +904,9 @@ _asyncio_Task_vectorcall(PyObject *type, PyObject *const *args,
     /* Make sure the type object is immutable: the generated
      * vectorcall doesn't deal e.g. with users reassigning __init__. */
     assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
-    self = _PyType_CAST(type)->tp_new(_PyType_CAST(type),
-        (PyObject *)&_Py_SINGLETON(tuple_empty), NULL);
+    assert(_PyType_CAST(type)->tp_new == PyType_GenericNew);
+    assert(_PyType_CAST(type)->tp_alloc == PyType_GenericAlloc);
+    self = PyType_GenericAlloc(_PyType_CAST(type), 0);
     if (self == NULL) {
         return NULL;
     }
@@ -904,6 +919,19 @@ _asyncio_Task_vectorcall(PyObject *type, PyObject *const *args,
     }
     return self;
 }
+
+#define _ASYNCIO_TASK___INIT___TYPE_FIELDS \
+    .tp_init = _asyncio_Task___init__, \
+    .tp_alloc = PyType_GenericAlloc, \
+    .tp_new = PyType_GenericNew, \
+    .tp_vectorcall = _asyncio_Task_vectorcall,
+
+#define _ASYNCIO_TASK___INIT___TYPE_SLOTS \
+    {Py_tp_init, _asyncio_Task___init__}, \
+    {Py_tp_alloc, PyType_GenericAlloc}, \
+    {Py_tp_new, PyType_GenericNew}, \
+    {Py_tp_vectorcall, _asyncio_Task_vectorcall},
+
 
 static int
 _asyncio_Task__log_destroy_pending_get_impl(TaskObj *self);
@@ -2194,4 +2222,4 @@ _asyncio__clear_caches(PyObject *module, PyObject *Py_UNUSED(ignored))
 
 #define _ASYNCIO_TASK__FUT_WAITER_GETSETDEF {"_fut_waiter", (getter)_asyncio_Task__fut_waiter_get, (setter)NULL, NULL},
 
-/*[clinic end generated code: output=32aeff4f33bb2087 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=15774af624d22955 input=a9049054013a1b77]*/

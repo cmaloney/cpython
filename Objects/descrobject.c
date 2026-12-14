@@ -15,9 +15,9 @@
 
 /*[clinic input]
 class mappingproxy "mappingproxyobject *" "&PyDictProxy_Type"
-class property "propertyobject *" "&PyProperty_Type"
+class property "propertyobject *" "&PyProperty_Type" generic_new
 [clinic start generated code]*/
-/*[clinic end generated code: output=da39a3ee5e6b4b0d input=556352653fd4c02e]*/
+/*[clinic end generated code: output=da39a3ee5e6b4b0d input=876bbafe6565c4ef]*/
 
 #include "clinic/descrobject.c.h"
 
@@ -2130,9 +2130,6 @@ PyTypeObject PyProperty_Type = {
     property_descr_get,                         /* tp_descr_get */
     property_descr_set,                         /* tp_descr_set */
     0,                                          /* tp_dictoffset */
-    property_init,                              /* tp_init */
-    PyType_GenericAlloc,                        /* tp_alloc */
-    PyType_GenericNew,                          /* tp_new */
-    PyObject_GC_Del,                            /* tp_free */
-    .tp_vectorcall = property_vectorcall,
+    PROPERTY_INIT_TYPE_FIELDS
+    .tp_free = PyObject_GC_Del,
 };
