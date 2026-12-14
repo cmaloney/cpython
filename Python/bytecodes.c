@@ -1533,12 +1533,30 @@ dummy_func(
             PyObject *cause = oparg == 2 ? PyStackRef_AsPyObjectSteal(args[1]) : NULL;
             PyObject *exc = oparg > 0 ? PyStackRef_AsPyObjectSteal(args[0]) : NULL;
             if (oparg == 1 && (exc == PyExc_StopIteration
-                               || Py_IS_TYPE(exc, (PyTypeObject *)PyExc_StopIteration))
-                && can_quiet_stopiteration(tstate, frame, this_instr, exc)) {
-                // The caller clears StopIteration at once and nothing else
-                // can see it: return NULL without creating it.
-                Py_DECREF(exc);
-                goto exit_unwind_quiet;
+                               || Py_IS_TYPE(exc, (PyTypeObject *)PyExc_StopIteration))) {
+                int restore, unbind;
+                if (can_quiet_stopiteration(tstate, frame, this_instr, exc,
+                                            &restore, &unbind)) {
+                    // The caller clears StopIteration at once and nothing
+                    // else can see it: return NULL without creating it,
+                    // doing what the except block's cleanup would.
+                    if (unbind >= 0) {
+                        // Not GETLOCAL: oparg is not a local index.
+                        _PyStackRef name = frame->localsplus[unbind];
+                        frame->localsplus[unbind] = PyStackRef_NULL;
+                        PyStackRef_XCLOSE(name);
+                    }
+                    if (restore >= 0) {
+                        _PyStackRef *saved = _PyFrame_Stackbase(frame) + restore;
+                        _PyErr_StackItem *exc_info = tstate->exc_info;
+                        PyObject *prev = PyStackRef_IsNone(*saved)
+                            ? NULL : PyStackRef_AsPyObjectSteal(*saved);
+                        *saved = PyStackRef_NULL;
+                        Py_XSETREF(exc_info->exc_value, prev);
+                    }
+                    Py_DECREF(exc);
+                    goto exit_unwind_quiet;
+                }
             }
             int err = do_raise(tstate, exc, cause);
             if (err) {

@@ -520,6 +520,51 @@ class TestCase(unittest.TestCase):
         self.assertEqual(max(It(3)), 3)
         self.assertEqual(','.join(map(str, It(3))), '1,2,3')
 
+    def test_python_next_raise_in_except(self):
+        # The common pattern: StopIteration raised from an except block.
+        # Leaving quietly must still restore the exception being handled.
+        class Pop:
+            def __init__(self, n):
+                self.d = list(range(n, 0, -1))
+            def __iter__(self):
+                return self
+            def __next__(self):
+                try:
+                    return self.d.pop()
+                except IndexError:
+                    raise StopIteration
+        class PopAs(Pop):
+            def __next__(self):
+                try:
+                    return self.d.pop()
+                except IndexError as e:
+                    raise StopIteration
+        class PopFinally(Pop):  # a real handler: falls back
+            def __next__(self):
+                try:
+                    try:
+                        return self.d.pop()
+                    except IndexError:
+                        raise StopIteration
+                finally:
+                    log.append('finally')
+        log = []
+        for cls in Pop, PopAs, PopFinally:
+            with self.subTest(cls=cls.__name__):
+                self.assertEqual([x for x in cls(3)], [1, 2, 3])
+                self.assertEqual(list(cls(3)), [1, 2, 3])
+                self.assertEqual(next(cls(0), 'end'), 'end')
+                self.assertIsNone(sys.exception())
+                try:
+                    raise KeyError('outer')
+                except KeyError as outer:
+                    self.assertEqual(list(cls(2)), [1, 2])
+                    self.assertIs(sys.exception(), outer)
+                    self.assertEqual(next(cls(0), 'end'), 'end')
+                    self.assertIs(sys.exception(), outer)
+                self.assertIsNone(sys.exception())
+        self.assertEqual(log, ['finally'] * 13)
+
     def test_python_next_bare_raise_monitoring(self):
         class It:
             def __iter__(self):

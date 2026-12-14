@@ -384,17 +384,24 @@ no_tools_for_local_event(PyThreadState *tstate, _PyInterpreterFrame *frame, int 
    no exception set? Only when nothing could see the exception: the frame is
    a Python __next__ called by _PyType_IterNextQuiet() (so its caller clears
    StopIteration at once: see _PyIter_QuietIternext()), an instance being
-   raised is held by nobody else, no handler in the frame covers instr (no
-   except, finally or with), and no monitoring tool (sys.monitoring,
-   sys.settrace, sys.setprofile) watches the events the exception would fire
-   here or in the caller. */
+   raised is held by nobody else, every handler in the frame that covers
+   instr only cleans up after an except block before re-raising, and no
+   monitoring tool (sys.monitoring, sys.settrace, sys.setprofile) watches
+   the events the exception would fire here or in the caller.
+
+   Returns 1 if it can, 0 if not. Before leaving, the caller must do what
+   the skipped handlers would: if *restore >= 0, restore tstate->exc_info
+   from stack slot *restore (POP_EXCEPT), and if *unbind >= 0, clear that
+   local ("except ... as name"), so that nothing keeps the frame alive. */
 static Py_NO_INLINE int
 get_exception_handler(PyCodeObject *code, int index, int *level, int *handler, int *lasti);
 
 static inline int
 can_quiet_stopiteration(PyThreadState *tstate, _PyInterpreterFrame *frame,
-                        _Py_CODEUNIT *instr, PyObject *exc)
+                        _Py_CODEUNIT *instr, PyObject *exc,
+                        int *restore, int *unbind)
 {
+    *restore = *unbind = -1;
     _PyInterpreterFrame *parent = ((_PyThreadStateImpl *)tstate)->stopiter_quiet_parent;
     _PyInterpreterFrame *entry = frame->previous;
     if (parent == NULL || entry == NULL || entry->previous != parent
@@ -414,10 +421,44 @@ can_quiet_stopiteration(PyThreadState *tstate, _PyInterpreterFrame *frame,
         return 0;
     }
     PyCodeObject *code = _PyFrame_GetCode(frame);
-    if (PyBytes_GET_SIZE(code->co_exceptiontable) != 0) {
-        int level, handler, lasti;
-        int offset = (int)(instr - _PyFrame_GetBytecode(frame));
-        if (get_exception_handler(code, offset, &level, &handler, &lasti)) {
+    if (PyBytes_GET_SIZE(code->co_exceptiontable) == 0) {
+        return 1;
+    }
+    /* Follow the handlers the exception would pass through. Only two kinds
+       may be skipped, both as the compiler emits them for an except block:
+         COPY 3; POP_EXCEPT; RERAISE 1      (restores exc_info)
+         LOAD_COMMON_CONSTANT None; STORE_FAST n; DELETE_FAST n; RERAISE 1
+                                            (unbinds "except ... as n") */
+    _Py_CODEUNIT *bytecode = _PyFrame_GetBytecode(frame);
+    int offset = (int)(instr - bytecode);
+    int level, handler, lasti;
+    while (get_exception_handler(code, offset, &level, &handler, &lasti)) {
+        _Py_CODEUNIT *h = bytecode + handler;
+        if (!lasti) {
+            return 0;
+        }
+        if (h[0].op.code == COPY && h[0].op.arg == 3
+            && h[1].op.code == POP_EXCEPT
+            && h[2].op.code == RERAISE && h[2].op.arg == 1
+            && *restore < 0 && level >= 1)
+        {
+            *restore = level - 1;
+            offset = handler + 2;
+        }
+        else if (h[0].op.code == LOAD_COMMON_CONSTANT && h[0].op.arg == CONSTANT_NONE
+                 && h[1].op.code == STORE_FAST
+                 && h[2].op.code == DELETE_FAST && h[2].op.arg == h[1].op.arg
+                 && h[3].op.code == RERAISE && h[3].op.arg == 1
+                 && *unbind < 0)
+        {
+            *unbind = h[1].op.arg;
+            offset = handler + 3;
+        }
+        else {
+            return 0;
+        }
+        if (!no_tools_for_local_event(tstate, frame, PY_MONITORING_EVENT_EXCEPTION_HANDLED)
+            || !no_tools_for_local_event(tstate, frame, PY_MONITORING_EVENT_RERAISE)) {
             return 0;
         }
     }

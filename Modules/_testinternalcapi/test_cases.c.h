@@ -11176,17 +11176,48 @@
             PyObject *cause = oparg == 2 ? PyStackRef_AsPyObjectSteal(args[1]) : NULL;
             PyObject *exc = oparg > 0 ? PyStackRef_AsPyObjectSteal(args[0]) : NULL;
             if (oparg == 1 && (exc == PyExc_StopIteration
-                               || Py_IS_TYPE(exc, (PyTypeObject *)PyExc_StopIteration))
-                && can_quiet_stopiteration(tstate, frame, this_instr, exc)) {
-                stack_pointer += -oparg;
-                ASSERT_WITHIN_STACK_BOUNDS(__FILE__, __LINE__);
-                _PyFrame_SetStackPointer(frame, stack_pointer);
-                _PyFrame_StackPointerValidate(frame);
-                Py_DECREF(exc);
-                _PyFrame_StackPointerInvalidate(frame);
-                assert(stack_pointer == _PyFrame_GetStackPointer(frame));
-                _PyFrame_StackPointerValidate(frame);
-                JUMP_TO_LABEL(exit_unwind_quiet);
+                               || Py_IS_TYPE(exc, (PyTypeObject *)PyExc_StopIteration))) {
+                int restore, unbind;
+                if (can_quiet_stopiteration(tstate, frame, this_instr, exc,
+                        &restore, &unbind)) {
+                    if (unbind >= 0) {
+                        _PyStackRef name = frame->localsplus[unbind];
+                        frame->localsplus[unbind] = PyStackRef_NULL;
+                        stack_pointer += -oparg;
+                        ASSERT_WITHIN_STACK_BOUNDS(__FILE__, __LINE__);
+                        _PyFrame_SetStackPointer(frame, stack_pointer);
+                        _PyFrame_StackPointerValidate(frame);
+                        PyStackRef_XCLOSE(name);
+                        _PyFrame_StackPointerInvalidate(frame);
+                        stack_pointer += oparg;
+                    }
+                    if (restore >= 0) {
+                        stack_pointer += -oparg;
+                        ASSERT_WITHIN_STACK_BOUNDS(__FILE__, __LINE__);
+                        _PyFrame_SetStackPointer(frame, stack_pointer);
+                        _PyFrame_StackPointerValidate(frame);
+                        _PyStackRef *saved = _PyFrame_Stackbase(frame) + restore;
+                        _PyFrame_StackPointerInvalidate(frame);
+                        _PyErr_StackItem *exc_info = tstate->exc_info;
+                        PyObject *prev = PyStackRef_IsNone(*saved)
+                        ? NULL : PyStackRef_AsPyObjectSteal(*saved);
+                        *saved = PyStackRef_NULL;
+                        assert(stack_pointer == _PyFrame_GetStackPointer(frame));
+                        _PyFrame_StackPointerValidate(frame);
+                        Py_XSETREF(exc_info->exc_value, prev);
+                        _PyFrame_StackPointerInvalidate(frame);
+                        stack_pointer += oparg;
+                    }
+                    stack_pointer += -oparg;
+                    ASSERT_WITHIN_STACK_BOUNDS(__FILE__, __LINE__);
+                    _PyFrame_SetStackPointer(frame, stack_pointer);
+                    _PyFrame_StackPointerValidate(frame);
+                    Py_DECREF(exc);
+                    _PyFrame_StackPointerInvalidate(frame);
+                    assert(stack_pointer == _PyFrame_GetStackPointer(frame));
+                    _PyFrame_StackPointerValidate(frame);
+                    JUMP_TO_LABEL(exit_unwind_quiet);
+                }
             }
             stack_pointer += -oparg;
             ASSERT_WITHIN_STACK_BOUNDS(__FILE__, __LINE__);
