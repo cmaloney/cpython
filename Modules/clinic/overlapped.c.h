@@ -57,6 +57,38 @@ exit:
     return return_value;
 }
 
+PyDoc_STRVAR(_overlapped_SkipCompletionPortOnSuccess__doc__,
+"SkipCompletionPortOnSuccess($module, handle, /)\n"
+"--\n"
+"\n"
+"Queue no completion packet for operations that succeed immediately.\n"
+"\n"
+"Return True if FILE_SKIP_COMPLETION_PORT_ON_SUCCESS was enabled for the\n"
+"socket, or False, changing nothing, if its Winsock provider does not\n"
+"return IFS handles (a layered service provider is installed).");
+
+#define _OVERLAPPED_SKIPCOMPLETIONPORTONSUCCESS_METHODDEF    \
+    {"SkipCompletionPortOnSuccess", (PyCFunction)_overlapped_SkipCompletionPortOnSuccess, METH_O, _overlapped_SkipCompletionPortOnSuccess__doc__},
+
+static PyObject *
+_overlapped_SkipCompletionPortOnSuccess_impl(PyObject *module, HANDLE Socket);
+
+static PyObject *
+_overlapped_SkipCompletionPortOnSuccess(PyObject *module, PyObject *arg)
+{
+    PyObject *return_value = NULL;
+    HANDLE Socket;
+
+    Socket = PyLong_AsVoidPtr(arg);
+    if (!Socket && PyErr_Occurred()) {
+        goto exit;
+    }
+    return_value = _overlapped_SkipCompletionPortOnSuccess_impl(module, Socket);
+
+exit:
+    return return_value;
+}
+
 PyDoc_STRVAR(_overlapped_GetQueuedCompletionStatus__doc__,
 "GetQueuedCompletionStatus($module, port, msecs, /)\n"
 "--\n"
@@ -1243,4 +1275,4 @@ exit:
 
     return return_value;
 }
-/*[clinic end generated code: output=0ecaf45a09539599 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=4dc351ed43ed2c32 input=a9049054013a1b77]*/
