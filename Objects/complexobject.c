@@ -1122,17 +1122,24 @@ complex_subtype_from_string(PyTypeObject *type, PyObject *v)
 }
 
 /* The constructor should only accept a string as a positional argument,
- * not as by the 'real' keyword.  But Argument Clinic does not allow
- * to distinguish between argument passed positionally and by keyword.
- * So complex_new() declares 'real' and 'imag' twice: as positional-only and
- * as keyword-only parameters.  complex_new_impl() calls complex_from_arg()
- * for one positional argument and handles the remaining cases itself:
- * 'real' and 'imag' arguments.  This separation is well suited for
- * different constructor roles: converting a string or number to a complex
- * number and constructing a complex number from real and imaginary parts.
+ * not as by the 'real' keyword.  complex_from_arg() handles a single
+ * positional argument, complex_new() the 'real' and 'imag' arguments.
+ * This separation is well suited for different constructor roles:
+ * converting a string or number to a complex number and constructing
+ * a complex number from real and imaginary parts.
  */
+
+/*[clinic input]
+@overload
+@classmethod
+complex.__new__ as complex_from_arg
+    arg: object
+    /
+[clinic start generated code]*/
+
 static PyObject *
-complex_from_arg(PyTypeObject *type, PyObject *arg)
+complex_from_arg_impl(PyTypeObject *type, PyObject *arg)
+/*[clinic end generated code: output=e0355ddaea18b258 input=12ed42776fed3c71]*/
 {
     PyObject *res = NULL;
     PyNumberMethods *nbr;
@@ -1187,14 +1194,9 @@ complex_from_arg(PyTypeObject *type, PyObject *arg)
 /*[clinic input]
 @vectorcall
 @classmethod
-@text_signature "(real=0, imag=0)"
 complex.__new__ as complex_new
-    real_pos: object = NULL
-    imag_pos: object = NULL
-    /
-    *
-    real as r: object = NULL
-    imag as i: object = NULL
+    real as r: object(c_default="NULL") = 0
+    imag as i: object(c_default="NULL") = 0
 
 Create a complex number from a string or numbers.
 
@@ -1205,9 +1207,8 @@ with the specified real and imaginary components.
 [clinic start generated code]*/
 
 static PyObject *
-complex_new_impl(PyTypeObject *type, PyObject *real_pos, PyObject *imag_pos,
-                 PyObject *r, PyObject *i)
-/*[clinic end generated code: output=fdc6ecf8914112b7 input=09930f0cd44fd3a8]*/
+complex_new_impl(PyTypeObject *type, PyObject *r, PyObject *i)
+/*[clinic end generated code: output=b6c7dd577b537dc1 input=b665aec648c6c8f9]*/
 {
     PyObject *tmp;
     PyNumberMethods *nbr, *nbi = NULL;
@@ -1216,27 +1217,6 @@ complex_new_impl(PyTypeObject *type, PyObject *real_pos, PyObject *imag_pos,
     int cr_is_complex = 0;
     int ci_is_complex = 0;
 
-    /* See the comment before complex_from_arg(). */
-    int nargs = (real_pos != NULL) + (imag_pos != NULL) + (r != NULL) + (i != NULL);
-    if (nargs > 2) {
-        PyErr_Format(PyExc_TypeError,
-                     "complex() takes at most 2 arguments (%d given)", nargs);
-        return NULL;
-    }
-    if (real_pos != NULL) {
-        if (r != NULL) {
-            PyErr_SetString(PyExc_TypeError, "argument for complex() given "
-                            "by name ('real') and position (1)");
-            return NULL;
-        }
-        if (imag_pos == NULL && i == NULL) {
-            return complex_from_arg(type, real_pos);
-        }
-        r = real_pos;
-    }
-    if (imag_pos != NULL) {
-        i = imag_pos;
-    }
     if (r == NULL) {
         if (i == NULL) {
             return complex_subtype_from_doubles(type, 0, 0);
