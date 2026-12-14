@@ -1288,6 +1288,18 @@ _PyObject_SetAttributeErrorContext(PyObject* v, PyObject* name)
     if (!PyErr_ExceptionMatches(PyExc_AttributeError)){
         return 0;
     }
+    PyObject *cur = _PyThreadState_GET()->current_exception;
+    if (_PyPendingException_Check(cur)) {
+        _PyPendingException *p = (_PyPendingException *)cur;
+        if (p->materialized == NULL) {
+            // Set when the instance is made.
+            if (p->attr_name == NULL) {
+                p->attr_name = Py_NewRef(name);
+                p->attr_obj = Py_NewRef(v);
+            }
+            return 0;
+        }
+    }
     // Intercept AttributeError exceptions and augment them to offer suggestions later.
     PyObject *exc = PyErr_GetRaisedException();
     if (!PyErr_GivenExceptionMatches(exc, PyExc_AttributeError)) {
@@ -1739,11 +1751,7 @@ _PyObject_GetMethod(PyObject *obj, PyObject *name, PyObject **method)
         return 0;
     }
 
-    PyErr_Format(PyExc_AttributeError,
-                 "'%.100s' object has no attribute '%U'",
-                 tp->tp_name, name);
-
-    _PyObject_SetAttributeErrorContext(obj, name);
+    _PyErr_SetNoAttribute(_PyThreadState_GET(), obj, name);
     return 0;
 }
 
@@ -1873,11 +1881,7 @@ _PyObject_GetMethodStackRef(PyThreadState *ts, _PyStackRef *self,
         return 0;
     }
 
-    PyErr_Format(PyExc_AttributeError,
-                 "'%.100s' object has no attribute '%U'",
-                 tp->tp_name, name);
-
-    _PyObject_SetAttributeErrorContext(obj, name);
+    _PyErr_SetNoAttribute(_PyThreadState_GET(), obj, name);
     assert(PyStackRef_IsNull(*method));
     PyStackRef_CLEAR(*self);
     return -1;
@@ -2010,11 +2014,7 @@ _PyObject_GenericGetAttrWithDict(PyObject *obj, PyObject *name,
     }
 
     if (!suppress) {
-        PyErr_Format(PyExc_AttributeError,
-                     "'%.100s' object has no attribute '%U'",
-                     tp->tp_name, name);
-
-        _PyObject_SetAttributeErrorContext(obj, name);
+        _PyErr_SetNoAttribute(tstate, obj, name);
     }
   done:
     _PyThreadState_PopCStackRef(tstate, &cref);

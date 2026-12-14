@@ -145,9 +145,10 @@ stopiteration_error(PyThreadState* tstate, PyObject *exc)
 {
     _PyInterpreterFrame *frame = tstate->current_frame;
     assert(frame->owner == FRAME_OWNED_BY_GENERATOR);
-    assert(PyExceptionInstance_Check(exc));
+    assert(PyExceptionInstance_Check(exc) || _PyPendingException_Check(exc));
+    PyObject *exc_type = _PyErr_ExceptionType(exc);
     const char *msg = NULL;
-    if (PyErr_GivenExceptionMatches(exc, PyExc_StopIteration)) {
+    if (PyErr_GivenExceptionMatches(exc_type, PyExc_StopIteration)) {
         msg = "generator raised StopIteration";
         if (_PyFrame_GetCode(frame)->co_flags & CO_ASYNC_GENERATOR) {
             msg = "async generator raised StopIteration";
@@ -157,7 +158,7 @@ stopiteration_error(PyThreadState* tstate, PyObject *exc)
         }
     }
     else if ((_PyFrame_GetCode(frame)->co_flags & CO_ASYNC_GENERATOR) &&
-            PyErr_GivenExceptionMatches(exc, PyExc_StopAsyncIteration))
+            PyErr_GivenExceptionMatches(exc_type, PyExc_StopAsyncIteration))
     {
         /* code in `gen` raised a StopAsyncIteration error:
         raise a RuntimeError.
@@ -175,9 +176,10 @@ stopiteration_error(PyThreadState* tstate, PyObject *exc)
             return NULL;
         }
         assert(PyExceptionInstance_Check(error));
+        exc = _PyErr_Materialize(tstate, exc);
         PyException_SetCause(error, Py_NewRef(exc));
         // Steal exc reference, rather than Py_NewRef+Py_DECREF
-        PyException_SetContext(error, Py_NewRef(exc));
+        PyException_SetContext(error, exc);
         Py_DECREF(message);
         return error;
     }

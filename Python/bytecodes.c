@@ -1936,8 +1936,9 @@ dummy_func(
             (void)oparg;
             PyObject *exc = PyStackRef_AsPyObjectBorrow(exc_st);
 
-            assert(exc && PyExceptionInstance_Check(exc));
-            int matches = PyErr_GivenExceptionMatches(exc, PyExc_StopAsyncIteration);
+            assert(exc && (PyExceptionInstance_Check(exc) || _PyPendingException_Check(exc)));
+            int matches = PyErr_GivenExceptionMatches(_PyErr_ExceptionType(exc),
+                                                      PyExc_StopAsyncIteration);
             if (matches) {
                 DECREF_INPUTS();
             }
@@ -1961,7 +1962,8 @@ dummy_func(
         macro(END_ASYNC_FOR) = _END_ASYNC_FOR;
 
         tier1 inst(CLEANUP_THROW, (sub_iter, null_in, last_sent_val, exc_value_st -- none, null_out, value)) {
-            PyObject *exc_value = PyStackRef_AsPyObjectBorrow(exc_value_st);
+            PyObject *exc_value = _PyEval_BorrowInstance(tstate,
+                PyStackRef_AsPyObjectBorrow(exc_value_st));
             #if !_Py_TAIL_CALL_INTERP
             assert(throwflag);
             #endif
@@ -6509,10 +6511,8 @@ dummy_func(
                 Python main loop. */
             PyObject *exc = _PyErr_GetRaisedExceptionMaybePending(tstate);
             if (_PyPendingException_Check(exc)
-                && (frame->owner != FRAME_OWNED_BY_THREAD
-                    || !no_tools_for_local_event(tstate, frame, PY_MONITORING_EVENT_EXCEPTION_HANDLED))) {
-                // A generator's exception state outlives a run of its frame,
-                // and a monitoring tool sees the instance.
+                && !no_tools_for_local_event(tstate, frame, PY_MONITORING_EVENT_EXCEPTION_HANDLED)) {
+                // A monitoring tool sees the instance.
                 PyObject *inst = _PyErr_Materialize(tstate, exc);
                 Py_DECREF(exc);
                 exc = inst;

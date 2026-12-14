@@ -145,9 +145,12 @@ _PyErr_CanDefer(PyObject *cls)
     if (!PyExceptionClass_Check(cls) || !Py_IS_TYPE(cls, &PyType_Type)) {
         return 0;
     }
+    PyTypeObject *tp = (PyTypeObject *)cls;
+    if (tp->tp_flags & _Py_TPFLAGS_STATIC_BUILTIN) {
+        return 1;
+    }
     // The nearest builtin base makes the instance; a class defined in
     // Python must not override __new__ or __init__.
-    PyTypeObject *tp = (PyTypeObject *)cls;
     PyTypeObject *base = tp;
     while (base != NULL && (base->tp_flags & Py_TPFLAGS_HEAPTYPE)) {
         base = base->tp_base;
@@ -160,6 +163,13 @@ _PyErr_CanDefer(PyObject *cls)
 
 int
 _PyErr_SetPending(PyThreadState *tstate, PyObject *cls)
+{
+    return _PyErr_SetPendingValue(tstate, cls, NULL, 0);
+}
+
+int
+_PyErr_SetPendingValue(PyThreadState *tstate, PyObject *cls,
+                       PyObject *value, int value_is_arg)
 {
     assert(_PyErr_CanDefer(cls));
     // The handled exception becomes __context__ when the instance is made.
@@ -174,6 +184,11 @@ _PyErr_SetPending(PyThreadState *tstate, PyObject *cls)
         }
     }
     p->type = Py_NewRef(cls);
+    p->value = Py_XNewRef(value);
+    p->value_is_arg = value_is_arg;
+    p->attr_name = NULL;
+    p->attr_obj = NULL;
+    p->attr_type = NULL;
     p->context = Py_XNewRef(context);
     p->traceback = NULL;
     p->frame = NULL;
@@ -210,7 +225,28 @@ _PyErr_Materialize(PyThreadState *tstate, PyObject *exc)
     }
     // No exception may be set while cls() runs.
     PyObject *saved = _PyErr_GetRaisedExceptionMaybePending(tstate);
-    PyObject *inst = _PyObject_CallNoArgs(p->type);
+    PyObject *inst;
+    if (p->attr_type != NULL) {
+        PyObject *msg = PyUnicode_FromFormat(
+            "'%.100s' object has no attribute '%U'",
+            ((PyTypeObject *)p->attr_type)->tp_name, p->attr_name);
+        inst = msg ? PyObject_CallOneArg(p->type, msg) : NULL;
+        Py_XDECREF(msg);
+    }
+    else if (p->value_is_arg) {
+        inst = PyObject_CallOneArg(p->type, p->value);
+    }
+    else {
+        inst = _PyErr_CreateException(p->type, p->value);
+    }
+    if (inst != NULL && p->attr_name != NULL) {
+        // As _PyObject_SetAttributeErrorContext() does.
+        if (PyObject_SetAttr(inst, &_Py_ID(name), p->attr_name) < 0
+            || PyObject_SetAttr(inst, &_Py_ID(obj), p->attr_obj) < 0)
+        {
+            Py_CLEAR(inst);
+        }
+    }
     if (inst == NULL) {
         inst = _PyErr_GetRaisedException(tstate);  // MemoryError
         assert(inst != NULL && PyExceptionInstance_Check(inst));
@@ -233,11 +269,27 @@ _PyErr_Materialize(PyThreadState *tstate, PyObject *exc)
     p->materialized = Py_NewRef(inst);
     p->frame = NULL;
     // From now on they belong to the instance alone.
+    Py_CLEAR(p->value);
+    Py_CLEAR(p->attr_name);
+    Py_CLEAR(p->attr_obj);
+    Py_CLEAR(p->attr_type);
     Py_CLEAR(p->context);
     Py_CLEAR(p->traceback);
     assert(!_PyErr_Occurred(tstate));
     tstate->current_exception = saved;
     return inst;
+}
+
+void
+_PyErr_SetNoAttribute(PyThreadState *tstate, PyObject *obj, PyObject *name)
+{
+    if (_PyErr_SetPendingValue(tstate, PyExc_AttributeError, NULL, 0) < 0) {
+        return;
+    }
+    _PyPendingException *p = (_PyPendingException *)tstate->current_exception;
+    p->attr_name = Py_NewRef(name);
+    p->attr_obj = Py_NewRef(obj);
+    p->attr_type = Py_NewRef(Py_TYPE(obj));
 }
 
 void
@@ -284,6 +336,10 @@ pending_dealloc(PyObject *op)
 {
     _PyPendingException *p = (_PyPendingException *)op;
     Py_CLEAR(p->type);
+    Py_CLEAR(p->value);
+    Py_CLEAR(p->attr_name);
+    Py_CLEAR(p->attr_obj);
+    Py_CLEAR(p->attr_type);
     Py_CLEAR(p->context);
     Py_CLEAR(p->traceback);
     Py_CLEAR(p->materialized);
@@ -331,6 +387,14 @@ _PyErr_SetObject(PyThreadState *tstate, PyObject *exception, PyObject *value)
                       "_PyErr_SetObject: "
                       "exception %R is not a BaseException subclass",
                       exception);
+        return;
+    }
+    if (exception != NULL
+        && (value == NULL || !PyExceptionInstance_Check(value))
+        && _PyErr_CanDefer(exception))
+    {
+        // The instance is made only if something needs it.
+        (void)_PyErr_SetPendingValue(tstate, exception, value, 0);
         return;
     }
     /* Normalize the exception */
@@ -428,6 +492,11 @@ void
 _PyErr_SetKeyError(PyObject *arg)
 {
     PyThreadState *tstate = _PyThreadState_GET();
+
+    // KeyError(arg), made only if something needs it.
+    if (_PyErr_SetPendingValue(tstate, PyExc_KeyError, arg, 1) == 0) {
+        return;
+    }
 
     // PyObject_CallOneArg() must not be called with an exception set,
     // otherwise _Py_CheckFunctionResult() can fail if the function returned

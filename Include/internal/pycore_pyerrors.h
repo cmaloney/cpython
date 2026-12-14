@@ -83,6 +83,14 @@ extern void _PyErr_FiniTypes(PyInterpreterState *);
 typedef struct {
     PyObject_HEAD
     PyObject *type;          // The exception class.
+    PyObject *value;         // What to make the instance from, or NULL.
+    int value_is_arg;        // value is the only argument, even a tuple.
+    // AttributeError only: its name and obj attributes, or NULL. With
+    // attr_type, the message "'<attr_type name>' object has no attribute
+    // '<attr_name>'" is made too (value is NULL).
+    PyObject *attr_name;
+    PyObject *attr_obj;
+    PyObject *attr_type;
     PyObject *context;       // The handled exception when raised, or NULL.
     PyObject *traceback;     // Traceback entries made so far, or NULL.
     // The frame whose traceback entry is still owed, and its instruction.
@@ -115,10 +123,19 @@ PyAPI_FUNC(int) _PyErr_CanDefer(PyObject *cls);
 // Set a pending exception of class cls as the current exception.
 // Returns -1 with an exception set on failure.
 PyAPI_FUNC(int) _PyErr_SetPending(PyThreadState *tstate, PyObject *cls);
+// The same, for the instance _PyErr_SetObject(cls, value) would make
+// (value_is_arg: the instance cls(value), even for a tuple).
+extern int _PyErr_SetPendingValue(PyThreadState *tstate, PyObject *cls,
+                                  PyObject *value, int value_is_arg);
 // Return a new reference to the instance a pending exception stands for,
 // making it on first use; any other object is returned with a new
 // reference. Never fails: if making it fails, the error is used instead.
 PyAPI_FUNC(PyObject *) _PyErr_Materialize(PyThreadState *tstate, PyObject *exc);
+// Set AttributeError "'<type>' object has no attribute '<name>'" with its
+// name and obj attributes, as PyErr_Format() and
+// _PyObject_SetAttributeErrorContext() would.
+extern void _PyErr_SetNoAttribute(PyThreadState *tstate, PyObject *obj,
+                                  PyObject *name);
 // Replace a pending current exception by its instance.
 PyAPI_FUNC(void) _PyErr_MaterializeCurrent(PyThreadState *tstate);
 // The current exception as is, pending or not; clears it.

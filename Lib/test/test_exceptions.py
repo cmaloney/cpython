@@ -3052,6 +3052,99 @@ class RaiseClassTests(unittest.TestCase):
         self.assertIsNone(next(It(), None))
         self.assertIsNone(sys.exception())
 
+class LazyCRaiseTests(unittest.TestCase):
+    # Exceptions raised by C code may also be made only when needed.
+
+    def test_keyerror_args(self):
+        for key in 1, (1, 2), (), None:
+            with self.subTest(key=key):
+                try:
+                    {}[key]
+                except KeyError as e:
+                    self.assertEqual(e.args, (key,))
+
+    def test_attributeerror(self):
+        class A:
+            pass
+        class B:
+            pass
+        a = A()
+        try:
+            a.spam
+        except AttributeError as e:
+            exc = e
+        self.assertEqual(str(exc), "'A' object has no attribute 'spam'")
+        self.assertEqual(exc.name, 'spam')
+        self.assertIs(exc.obj, a)
+        # The message names the type at the time of the lookup.
+        try:
+            try:
+                a.eggs
+            except AttributeError:
+                a.__class__ = B
+                raise
+        except AttributeError as e:
+            self.assertEqual(str(e), "'A' object has no attribute 'eggs'")
+        self.assertIsNone(getattr(a, 'eggs', None))
+        self.assertFalse(hasattr(a, 'eggs'))
+
+    def test_valueerror(self):
+        try:
+            int('x')
+        except ValueError:
+            exc = sys.exception()
+        self.assertEqual(str(exc), "invalid literal for int() with base 10: 'x'")
+        self.assertIsNotNone(exc.__traceback__)
+
+    def test_context(self):
+        try:
+            try:
+                {}[1]
+            except KeyError:
+                [][1]
+        except IndexError as e:
+            self.assertIs(type(e.__context__), KeyError)
+            self.assertEqual(e.__context__.args, (1,))
+
+    def test_async_for_end(self):
+        async def agen(n):
+            for i in range(n):
+                yield i
+        async def consume():
+            out = []
+            async for x in agen(2):
+                out.append(x)
+            async for x in agen(0):
+                out.append(x)
+            return out
+        coro = consume()
+        with self.assertRaises(StopIteration) as cm:
+            coro.send(None)
+        self.assertEqual(cm.exception.value, [0, 1])
+
+    def test_generator_stopiteration(self):
+        def gen():
+            next(iter(()))
+            yield
+        with self.assertRaises(RuntimeError) as cm:
+            next(gen())
+        self.assertIs(type(cm.exception.__cause__), StopIteration)
+
+    def test_handled_across_yield(self):
+        def gen():
+            try:
+                {}[1]
+            except KeyError:
+                yield 1
+                yield sys.exception()
+        g = gen()
+        self.assertEqual(next(g), 1)
+        self.assertIsNone(sys.exception())
+        exc = next(g)
+        self.assertIs(type(exc), KeyError)
+        self.assertEqual(exc.args, (1,))
+
+
 
 if __name__ == '__main__':
     unittest.main()

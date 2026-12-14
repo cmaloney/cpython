@@ -5220,12 +5220,16 @@
             last_sent_val = stack_pointer[-2];
             null_in = stack_pointer[-3];
             sub_iter = stack_pointer[-4];
-            PyObject *exc_value = PyStackRef_AsPyObjectBorrow(exc_value_st);
+            _PyFrame_SetStackPointer(frame, stack_pointer);
+            _PyFrame_StackPointerValidate(frame);
+            PyObject *exc_value = _PyEval_BorrowInstance(tstate,
+                PyStackRef_AsPyObjectBorrow(exc_value_st));
+            _PyFrame_StackPointerInvalidate(frame);
             #if !_Py_TAIL_CALL_INTERP
             assert(throwflag);
             #endif
             assert(exc_value && PyExceptionInstance_Check(exc_value));
-            _PyFrame_SetStackPointer(frame, stack_pointer);
+            assert(stack_pointer == _PyFrame_GetStackPointer(frame));
             _PyFrame_StackPointerValidate(frame);
             int matches = PyErr_GivenExceptionMatches(exc_value, PyExc_StopIteration);
             _PyFrame_StackPointerInvalidate(frame);
@@ -6103,10 +6107,11 @@
             JUMPBY(0);
             (void)oparg;
             PyObject *exc = PyStackRef_AsPyObjectBorrow(exc_st);
-            assert(exc && PyExceptionInstance_Check(exc));
+            assert(exc && (PyExceptionInstance_Check(exc) || _PyPendingException_Check(exc)));
             _PyFrame_SetStackPointer(frame, stack_pointer);
             _PyFrame_StackPointerValidate(frame);
-            int matches = PyErr_GivenExceptionMatches(exc, PyExc_StopAsyncIteration);
+            int matches = PyErr_GivenExceptionMatches(_PyErr_ExceptionType(exc),
+                PyExc_StopAsyncIteration);
             _PyFrame_StackPointerInvalidate(frame);
             if (matches) {
                 assert(stack_pointer == _PyFrame_GetStackPointer(frame));
@@ -7584,10 +7589,11 @@
                 JUMPBY(0);
                 (void)oparg;
                 PyObject *exc = PyStackRef_AsPyObjectBorrow(exc_st);
-                assert(exc && PyExceptionInstance_Check(exc));
+                assert(exc && (PyExceptionInstance_Check(exc) || _PyPendingException_Check(exc)));
                 _PyFrame_SetStackPointer(frame, stack_pointer);
                 _PyFrame_StackPointerValidate(frame);
-                int matches = PyErr_GivenExceptionMatches(exc, PyExc_StopAsyncIteration);
+                int matches = PyErr_GivenExceptionMatches(_PyErr_ExceptionType(exc),
+                    PyExc_StopAsyncIteration);
                 _PyFrame_StackPointerInvalidate(frame);
                 if (matches) {
                     assert(stack_pointer == _PyFrame_GetStackPointer(frame));
@@ -13769,8 +13775,7 @@ JUMP_TO_LABEL(error);
             }
             PyObject *exc = _PyErr_GetRaisedExceptionMaybePending(tstate);
             if (_PyPendingException_Check(exc)
-                && (frame->owner != FRAME_OWNED_BY_THREAD
-                    || !no_tools_for_local_event(tstate, frame, PY_MONITORING_EVENT_EXCEPTION_HANDLED))) {
+                && !no_tools_for_local_event(tstate, frame, PY_MONITORING_EVENT_EXCEPTION_HANDLED)) {
                 PyObject *inst = _PyErr_Materialize(tstate, exc);
                 Py_DECREF(exc);
                 exc = inst;
