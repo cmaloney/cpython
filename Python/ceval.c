@@ -3766,7 +3766,10 @@ _PyStackRef _PyForIter_VirtualIteratorNext(PyThreadState* tstate, _PyInterpreter
         *index_ptr = PyStackRef_TagInt(i);
         return PyStackRef_FromPyObjectSteal(next);
     }
-    PyObject *next = (*Py_TYPE(iter_o)->tp_iternext)(iter_o);
+    iternextfunc iternext = Py_TYPE(iter_o)->tp_iternext;
+    PyObject *next = _PyType_HasSlotTpIternext(Py_TYPE(iter_o))
+        ? _PyType_IterNextQuiet(tstate, iter_o)
+        : (*iternext)(iter_o);
     if (next == NULL) {
         if (_PyErr_Occurred(tstate)) {
             if (_PyErr_ExceptionMatches(tstate, PyExc_StopIteration)) {

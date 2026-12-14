@@ -380,6 +380,44 @@ no_tools_for_local_event(PyThreadState *tstate, _PyInterpreterFrame *frame, int 
     }
 }
 
+/* Can a bare "raise StopIteration" at instr leave the frame by returning
+   NULL with no exception set? Only when nothing could see the exception:
+   the frame is a Python __next__ called by _PyType_IterNextQuiet() (so its
+   caller is a for loop or next(it, default), which clear StopIteration),
+   no handler in the frame covers instr (no except, finally or with), and no
+   monitoring tool (sys.monitoring, sys.settrace, sys.setprofile) watches
+   the events the exception would fire here or in the caller. */
+static Py_NO_INLINE int
+get_exception_handler(PyCodeObject *code, int index, int *level, int *handler, int *lasti);
+
+static inline int
+can_quiet_stopiteration(PyThreadState *tstate, _PyInterpreterFrame *frame,
+                        _Py_CODEUNIT *instr)
+{
+    _PyInterpreterFrame *parent = ((_PyThreadStateImpl *)tstate)->stopiter_quiet_parent;
+    _PyInterpreterFrame *entry = frame->previous;
+    if (parent == NULL || entry == NULL || entry->previous != parent
+        || entry->owner != FRAME_OWNED_BY_INTERPRETER
+        || frame->owner != FRAME_OWNED_BY_THREAD) {
+        return 0;
+    }
+    if (!no_tools_for_local_event(tstate, frame, PY_MONITORING_EVENT_RAISE)
+        || !no_tools_for_local_event(tstate, frame, PY_MONITORING_EVENT_PY_UNWIND)
+        || !no_tools_for_local_event(tstate, parent, PY_MONITORING_EVENT_RAISE)
+        || !no_tools_for_local_event(tstate, parent, PY_MONITORING_EVENT_STOP_ITERATION)) {
+        return 0;
+    }
+    PyCodeObject *code = _PyFrame_GetCode(frame);
+    if (PyBytes_GET_SIZE(code->co_exceptiontable) != 0) {
+        int level, handler, lasti;
+        int offset = (int)(instr - _PyFrame_GetBytecode(frame));
+        if (get_exception_handler(code, offset, &level, &handler, &lasti)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 static int
 monitor_handled(PyThreadState *tstate,
                 _PyInterpreterFrame *frame,

@@ -416,6 +416,94 @@ class TestCase(unittest.TestCase):
             return i
         self.check_iterator(iter(spam, 20), list(range(10)), pickle=False)
 
+    # A for loop and next(it, default) may end a Python __next__ that does a
+    # bare "raise StopIteration" without creating the exception.  Check the
+    # cases that must still see it, or leave the frame properly.
+    def test_python_next_bare_raise(self):
+        class It:
+            def __init__(self, n):
+                self.i = 0
+                self.n = n
+            def __iter__(self):
+                return self
+            def __next__(self):
+                for _ in range(1):  # an iterator left on the stack
+                    if self.i >= self.n:
+                        raise StopIteration
+                self.i += 1
+                return self.i
+        self.assertEqual([x for x in It(3)], [1, 2, 3])
+        self.assertEqual(list(It(3)), [1, 2, 3])
+        self.assertEqual(next(It(0), 'end'), 'end')
+        try:
+            next(It(0))
+        except StopIteration as exc:
+            tb = exc.__traceback__
+        else:
+            self.fail('StopIteration not raised')
+        self.assertEqual(traceback.extract_tb(tb)[-1].name, '__next__')
+
+        # Nested: the inner loop's __next__ runs inside the outer one.
+        class Outer(It):
+            def __next__(self):
+                if self.i >= self.n:
+                    raise StopIteration
+                self.i += 1
+                return [x for x in It(self.i)]
+        self.assertEqual(list(Outer(3)), [[1], [1, 2], [1, 2, 3]])
+
+        # A handler in __next__ still runs.
+        log = []
+        class Finally(It):
+            def __next__(self):
+                try:
+                    if self.i >= self.n:
+                        raise StopIteration
+                    self.i += 1
+                    return self.i
+                finally:
+                    log.append(self.i)
+        self.assertEqual([x for x in Finally(2)], [1, 2])
+        self.assertEqual(next(Finally(0), 'end'), 'end')
+        self.assertEqual(log, [1, 2, 2, 0])
+
+        # Raised by a function __next__ calls: that function's caller is
+        # __next__, which must see the exception.
+        def stop():
+            raise StopIteration
+        class Helper(It):
+            def __next__(self):
+                try:
+                    stop()
+                except StopIteration:
+                    log.append('caught')
+                    raise
+        log.clear()
+        self.assertEqual(list(Helper(0)), [])
+        self.assertEqual(next(Helper(0), 'end'), 'end')
+        self.assertEqual(log, ['caught', 'caught'])
+
+    def test_python_next_bare_raise_monitoring(self):
+        class It:
+            def __iter__(self):
+                return self
+            def __next__(self):
+                raise StopIteration
+        events = []
+        def tracer(frame, event, arg):
+            if event == 'exception' and frame.f_code is It.__next__.__code__:
+                events.append(arg[0])
+            return tracer
+        old = sys.gettrace()
+        sys.settrace(tracer)
+        try:
+            for x in It():
+                pass
+            next(It(), None)
+        finally:
+            sys.settrace(old)
+        self.assertEqual(events, [StopIteration, StopIteration])
+
     # Test iter() with the stop value passed by keyword
     def test_iter_keyword_stop(self):
         self.check_iterator(iter(CallableIterClass(), stop_value=10), list(range(10)))

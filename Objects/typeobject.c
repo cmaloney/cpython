@@ -11167,6 +11167,41 @@ slot_tp_iternext(PyObject *self)
     return vectorcall_method(&_Py_ID(__next__), stack, 1);
 }
 
+/* Like slot_tp_iternext(), for a caller that clears StopIteration at once
+   (a for loop, next(it, default)). If __next__ is a Python function, a bare
+   "raise StopIteration" in it may return NULL without setting an exception,
+   which tp_iternext allows; see RAISE_VARARGS. */
+PyObject *
+_PyType_IterNextQuiet(PyThreadState *tstate, PyObject *self)
+{
+    assert(Py_TYPE(self)->tp_iternext == slot_tp_iternext);
+    PyObject *stack[1] = {self};
+    PyObject *retval = NULL;
+    _PyCStackRef cref;
+    _PyThreadState_PushCStackRef(tstate, &cref);
+    int unbound = lookup_method(self, &_Py_ID(__next__), &cref.ref);
+    if (unbound >= 0) {
+        PyObject *func = PyStackRef_AsPyObjectBorrow(cref.ref);
+        if (unbound && PyFunction_Check(func)
+            && ((PyFunctionObject *)func)->vectorcall == _PyFunction_Vectorcall)
+        {
+            // The __next__ frame will sit on an entry frame whose previous
+            // frame is this one. Call it directly: _Py_CheckFunctionResult()
+            // would reject NULL without an exception.
+            _PyThreadStateImpl *ts = (_PyThreadStateImpl *)tstate;
+            _PyInterpreterFrame *saved = ts->stopiter_quiet_parent;
+            ts->stopiter_quiet_parent = tstate->current_frame;
+            retval = _PyFunction_Vectorcall(func, stack, 1, NULL);
+            ts->stopiter_quiet_parent = saved;
+        }
+        else {
+            retval = vectorcall_unbound(tstate, unbound, func, stack, 1);
+        }
+    }
+    _PyThreadState_PopCStackRef(tstate, &cref);
+    return retval;
+}
+
 int
 _PyType_HasSlotTpIternext(PyTypeObject *type)
 {

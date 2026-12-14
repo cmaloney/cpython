@@ -54,6 +54,12 @@ typedef struct _PyThreadStateImpl {
     // Reused for the thread's lifetime; owns placeholders while they resolve.
     PyObject *lazy_imports;
 
+    // While a for loop or next(it, default) calls a Python __next__
+    // function, the frame that called it. A bare "raise StopIteration" in
+    // the __next__ frame may then return NULL without creating an exception:
+    // see _PyType_IterNextQuiet() and RAISE_VARARGS.
+    struct _PyInterpreterFrame *stopiter_quiet_parent;
+
     // Distinguishes between yield and return from PyEval_EvalFrame().
     // See gen_send_ex2() in Objects/genobject.c
     enum {

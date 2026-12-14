@@ -1753,7 +1753,12 @@ builtin_next(PyObject *self, PyObject *const *args, Py_ssize_t nargs)
         return NULL;
     }
 
-    res = (*Py_TYPE(it)->tp_iternext)(it);
+    if (nargs > 1 && _PyType_HasSlotTpIternext(Py_TYPE(it))) {
+        res = _PyType_IterNextQuiet(_PyThreadState_GET(), it);
+    }
+    else {
+        res = (*Py_TYPE(it)->tp_iternext)(it);
+    }
     if (res != NULL) {
         return res;
     } else if (nargs > 1) {

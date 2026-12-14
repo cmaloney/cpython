@@ -122,6 +122,9 @@ extern PyObject* _Py_slot_tp_getattro(PyObject *self, PyObject *name);
 extern PyObject* _Py_slot_tp_getattr_hook(PyObject *self, PyObject *name);
 
 extern int _PyType_HasSlotTpIternext(PyTypeObject *type);
+// tp_iternext of a class whose __next__ is defined in Python, for a caller
+// that never shows the StopIteration to anyone.
+extern PyObject *_PyType_IterNextQuiet(PyThreadState *tstate, PyObject *self);
 
 extern PyTypeObject _PyBufferWrapper_Type;
 
