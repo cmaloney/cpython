@@ -3421,10 +3421,6 @@ dummy_func(
 
             int res = PyErr_GivenExceptionMatches(left_o, right_o);
             PyStackRef_CLOSE(right);
-            if (res && _PyEval_ExceptClauseBindsName(frame->instr_ptr)) {
-                // "except E as name": Python code gets the exception.
-                _PyErr_SettleTracebackOf(tstate, left_o);
-            }
             b = res ? PyStackRef_True : PyStackRef_False;
         }
 
@@ -4140,7 +4136,6 @@ dummy_func(
 
             PyObject *val_o = PyStackRef_AsPyObjectBorrow(val);
             PyObject *exit_func_o = PyStackRef_AsPyObjectBorrow(exit_func);
-            _PyErr_SettleTracebackOf(tstate, val_o);  // __exit__ gets it
 
             assert(val_o && PyExceptionInstance_Check(val_o));
             exc = PyExceptionInstance_Class(val_o);

@@ -380,17 +380,6 @@ no_tools_for_local_event(PyThreadState *tstate, _PyInterpreterFrame *frame, int 
     }
 }
 
-/* After CHECK_EXC_MATCH of "except E:" (no "as name") the compiler emits
-   POP_JUMP_IF_FALSE; NOT_TAKEN; POP_TOP: the exception is dropped. */
-static inline int
-_PyEval_ExceptClauseBindsName(_Py_CODEUNIT *check_instr)
-{
-    _Py_CODEUNIT *next = check_instr + 1;
-    return !(next[0].op.code == POP_JUMP_IF_FALSE
-             && next[1 + _PyOpcode_Caches[POP_JUMP_IF_FALSE]].op.code == NOT_TAKEN
-             && next[2 + _PyOpcode_Caches[POP_JUMP_IF_FALSE]].op.code == POP_TOP);
-}
-
 static int
 monitor_handled(PyThreadState *tstate,
                 _PyInterpreterFrame *frame,
@@ -399,7 +388,6 @@ monitor_handled(PyThreadState *tstate,
     if (no_tools_for_local_event(tstate, frame, PY_MONITORING_EVENT_EXCEPTION_HANDLED)) {
         return 0;
     }
-    _PyErr_SettleTracebackOf(tstate, exc);  // the tool gets the exception
     return _Py_call_instrumentation_arg(tstate, PY_MONITORING_EVENT_EXCEPTION_HANDLED, frame, instr, exc);
 }
 

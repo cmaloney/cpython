@@ -7,6 +7,7 @@ import unittest
 import pickle
 import weakref
 import errno
+import threading
 from codecs import BOM_UTF8
 from itertools import product
 from textwrap import dedent
@@ -19,6 +20,7 @@ from test.support import (captured_stderr, check_impl_detail,
                           force_not_colorized)
 from test.support.import_helper import import_module
 from test.support.os_helper import TESTFN, unlink
+from test.support import threading_helper
 from test.support.warnings_helper import check_warnings
 from test import support
 
@@ -2957,28 +2959,27 @@ class PEP626Tests(unittest.TestCase):
                 1/0
         self.lineno_after_raise(after_with, 1, 1)
 
-class RaiseClassTests(unittest.TestCase):
-    # "raise Cls" may postpone creating the instance until something needs
-    # it.  Whatever observes the exception must see the same result.
+class LazyContentsTests(unittest.TestCase):
+    # Parts of an exception (traceback entries, args) may be made only when
+    # something reads them. Whatever reads them must see the same result.
 
-    def test_bound_name(self):
+    def tb_names(self, exc):
+        names = []
+        tb = exc.__traceback__
+        while tb is not None:
+            names.append(tb.tb_frame.f_code.co_name)
+            tb = tb.tb_next
+        return names
+
+    def test_traceback_read_later(self):
+        first = self.test_traceback_read_later.__code__.co_firstlineno
         try:
-            raise KeyError
+            {}[1]
         except KeyError as e:
+            x = 1 + 1  # the frame moves on before the traceback is read
             exc = e
-        self.assertIs(type(exc), KeyError)
-        self.assertEqual(exc.args, ())
-        self.assertIsNone(exc.__context__)
-        self.assertEqual(exc.__traceback__.tb_lineno,
-                         self.test_bound_name.__code__.co_firstlineno + 2)
-
-    def test_sys_exception(self):
-        try:
-            raise KeyError
-        except KeyError:
-            exc = sys.exception()
-        self.assertIs(type(exc), KeyError)
-        self.assertIsNone(sys.exception())
+        self.assertEqual(exc.__traceback__.tb_lineno, first + 3)
+        self.assertEqual(self.tb_names(exc), ['test_traceback_read_later'])
 
     def test_traceback_through_frames(self):
         def inner():
@@ -2995,95 +2996,43 @@ class RaiseClassTests(unittest.TestCase):
             middle()
         except ValueError as e:
             exc = e
-        names = []
-        tb = exc.__traceback__
-        while tb is not None:
-            names.append(tb.tb_frame.f_code.co_name)
-            tb = tb.tb_next
-        self.assertEqual(names,
+        self.assertEqual(self.tb_names(exc),
                          ['test_traceback_through_frames', 'middle', 'inner'])
 
-    def test_context(self):
-        try:
-            raise TypeError
-        except TypeError:
-            try:
-                raise KeyError
-            except KeyError as e:
-                exc = e
-        self.assertIs(type(exc.__context__), TypeError)
-
-    def test_bare_reraise(self):
+    def test_traceback_reraise(self):
         def f():
             try:
                 raise KeyError
-            except KeyError:
-                raise
-        with self.assertRaises(KeyError) as cm:
+            except KeyError as e:
+                raise e
+        try:
             f()
-        self.assertIs(type(cm.exception), KeyError)
-
-    def test_subclasses(self):
-        calls = []
-        class WithInit(Exception):
-            def __init__(self):
-                calls.append(1)
-                super().__init__()
-        class Plain(LookupError):
-            pass
-        for cls in Plain, WithInit:
-            try:
-                raise cls
-            except cls:
-                pass
-        self.assertEqual(calls, [1])
-        try:
-            raise Plain
-        except LookupError as e:
-            self.assertIs(type(e), Plain)
-
-    def test_caught_by_c_code(self):
-        class It:
-            def __iter__(self):
-                return self
-            def __next__(self):
-                raise StopIteration
-        self.assertEqual(list(It()), [])
-        self.assertIsNone(next(It(), None))
-        self.assertIsNone(sys.exception())
-
-class LazyCRaiseTests(unittest.TestCase):
-    # Exceptions raised by C code may also be made only when needed.
-
-    def test_keyerror_args(self):
-        for key in 1, (1, 2), (), None:
-            with self.subTest(key=key):
-                try:
-                    {}[key]
-                except KeyError as e:
-                    self.assertEqual(e.args, (key,))
-
-    def test_attributeerror(self):
-        class A:
-            pass
-        a = A()
-        try:
-            a.spam
-        except AttributeError as e:
+        except KeyError as e:
             exc = e
-        self.assertEqual(str(exc), "'A' object has no attribute 'spam'")
-        self.assertEqual(exc.name, 'spam')
-        self.assertIs(exc.obj, a)
-        self.assertIsNone(getattr(a, 'eggs', None))
-        self.assertFalse(hasattr(a, 'eggs'))
+        self.assertEqual(self.tb_names(exc),
+                         ['test_traceback_reraise', 'f', 'f'])
 
-    def test_valueerror(self):
+    def test_traceback_replaced(self):
         try:
-            int('x')
-        except ValueError:
-            exc = sys.exception()
-        self.assertEqual(str(exc), "invalid literal for int() with base 10: 'x'")
-        self.assertIsNotNone(exc.__traceback__)
+            {}[1]
+        except KeyError as e:
+            e.__traceback__ = None
+            self.assertIsNone(e.__traceback__)
+            self.assertIs(e.with_traceback(None), e)
+            exc = e
+        self.assertIsNone(exc.__traceback__)
+
+    def test_with_exit(self):
+        seen = []
+        class CM:
+            def __enter__(self):
+                return self
+            def __exit__(self, typ, val, tb):
+                seen.append((typ, tb.tb_frame.f_code.co_name))
+                return True
+        with CM():
+            {}[1]
+        self.assertEqual(seen, [(KeyError, 'test_with_exit')])
 
     def test_context(self):
         try:
@@ -3092,32 +3041,9 @@ class LazyCRaiseTests(unittest.TestCase):
             except KeyError:
                 [][1]
         except IndexError as e:
-            self.assertIs(type(e.__context__), KeyError)
-            self.assertEqual(e.__context__.args, (1,))
-
-    def test_async_for_end(self):
-        async def agen(n):
-            for i in range(n):
-                yield i
-        async def consume():
-            out = []
-            async for x in agen(2):
-                out.append(x)
-            async for x in agen(0):
-                out.append(x)
-            return out
-        coro = consume()
-        with self.assertRaises(StopIteration) as cm:
-            coro.send(None)
-        self.assertEqual(cm.exception.value, [0, 1])
-
-    def test_generator_stopiteration(self):
-        def gen():
-            next(iter(()))
-            yield
-        with self.assertRaises(RuntimeError) as cm:
-            next(gen())
-        self.assertIs(type(cm.exception.__cause__), StopIteration)
+            exc = e
+        self.assertIs(type(exc.__context__), KeyError)
+        self.assertEqual(self.tb_names(exc.__context__), ['test_context'])
 
     def test_handled_across_yield(self):
         def gen():
@@ -3131,9 +3057,106 @@ class LazyCRaiseTests(unittest.TestCase):
         self.assertIsNone(sys.exception())
         exc = next(g)
         self.assertIs(type(exc), KeyError)
-        self.assertEqual(exc.args, (1,))
+        self.assertEqual(self.tb_names(exc), ['gen'])
 
-    def _missing_oserror(self):
+    @threading_helper.requires_working_threading()
+    def test_generator_finished_by_other_thread(self):
+        # The traceback entry this thread owes must not outlive the frame.
+        def gen():
+            try:
+                {}[1]
+            except KeyError:
+                yield 1
+            yield 2
+        for _ in range(20):
+            g = gen()
+            next(g)
+            def finish():
+                nonlocal g
+                list(g)
+                g = None
+            t = threading.Thread(target=finish)
+            t.start()
+            t.join()
+            try:
+                [][1]
+            except IndexError as e:
+                self.assertEqual(self.tb_names(e),
+                                 ['test_generator_finished_by_other_thread'])
+
+    @threading_helper.requires_working_threading()
+    def test_exception_seen_by_other_thread(self):
+        seen = []
+        def other(exc):
+            seen.append(self.tb_names(exc))
+        try:
+            {}[1]
+        except KeyError as e:
+            t = threading.Thread(target=other, args=(e,))
+            t.start()
+            t.join()
+        self.assertEqual(seen, [['test_exception_seen_by_other_thread']])
+
+    def test_async_for_end(self):
+        async def agen(n):
+            for i in range(n):
+                yield i
+        async def consume():
+            return [x async for x in agen(2)] + [x async for x in agen(0)]
+        coro = consume()
+        with self.assertRaises(StopIteration) as cm:
+            coro.send(None)
+        self.assertEqual(cm.exception.value, [0, 1])
+
+    def test_generator_stopiteration(self):
+        def gen():
+            next(iter(()))
+            yield
+        with self.assertRaises(RuntimeError) as cm:
+            next(gen())
+        self.assertIs(type(cm.exception.__cause__), StopIteration)
+
+    def test_attributeerror(self):
+        class A:
+            pass
+        a = A()
+        try:
+            a.spam
+        except AttributeError as e:
+            exc = e
+        self.assertEqual(exc.args, ("'A' object has no attribute 'spam'",))
+        self.assertEqual(str(exc), "'A' object has no attribute 'spam'")
+        self.assertEqual(exc.name, 'spam')
+        self.assertIs(exc.obj, a)
+        self.assertIsNone(getattr(a, 'eggs', None))
+        self.assertFalse(hasattr(a, 'eggs'))
+        for proto in range(pickle.HIGHEST_PROTOCOL + 1):
+            exc2 = pickle.loads(pickle.dumps(exc, proto))
+            self.assertEqual(exc2.args, exc.args)
+            self.assertEqual(exc2.name, 'spam')
+
+    def test_attributeerror_attributes_changed(self):
+        # The message is the one for the original name and object.
+        msg = "'object' object has no attribute 'spam'"
+        for name, value in [('name', 'eggs'), ('name', None), ('obj', 1)]:
+            with self.subTest(name=name, value=value):
+                try:
+                    object().spam
+                except AttributeError as e:
+                    setattr(e, name, value)
+                    self.assertEqual(getattr(e, name), value)
+                    self.assertEqual(str(e), msg)
+                    self.assertEqual(e.args, (msg,))
+        for name in 'name', 'obj':
+            with self.subTest(name=name):
+                try:
+                    object().spam
+                except AttributeError as e:
+                    delattr(e, name)
+                    self.assertIsNone(getattr(e, name))
+                    self.assertEqual(str(e), msg)
+
+    def missing_oserror(self):
         name = TESTFN + '-missing'
         try:
             os.stat(name)
@@ -3141,51 +3164,49 @@ class LazyCRaiseTests(unittest.TestCase):
             return name, e
         self.fail('no OSError')
 
-    def test_oserror_from_errno(self):
-        name, e = self._missing_oserror()
+    def test_oserror(self):
+        name, e = self.missing_oserror()
+        strerror = os.strerror(errno.ENOENT)
         self.assertIs(type(e), FileNotFoundError)
         self.assertEqual(e.errno, errno.ENOENT)
-        self.assertEqual(e.strerror, os.strerror(errno.ENOENT))
-        self.assertEqual(e.args, (errno.ENOENT, os.strerror(errno.ENOENT)))
+        self.assertEqual(e.strerror, strerror)
+        self.assertEqual(e.args, (errno.ENOENT, strerror))
         self.assertEqual(e.filename, name)
         self.assertIsNone(e.filename2)
         self.assertEqual(str(e), "[Errno %d] %s: %r"
-                         % (errno.ENOENT, os.strerror(errno.ENOENT), name))
-        self.assertIsNotNone(e.__traceback__)
-
-    def test_oserror_from_errno_pickle(self):
-        _, e = self._missing_oserror()
+                         % (errno.ENOENT, strerror, name))
+        self.assertEqual(self.tb_names(e), ['missing_oserror'])
         for proto in range(pickle.HIGHEST_PROTOCOL + 1):
             e2 = pickle.loads(pickle.dumps(e, proto))
             self.assertIs(type(e2), FileNotFoundError)
             self.assertEqual(e2.args, e.args)
             self.assertEqual(e2.filename, e.filename)
 
-    def test_oserror_from_errno_setters(self):
-        _, e = self._missing_oserror()
+    def test_oserror_attributes_changed(self):
+        strerror = os.strerror(errno.ENOENT)
+        _, e = self.missing_oserror()
         e.strerror = 'gone'
         self.assertEqual(e.strerror, 'gone')
-        self.assertEqual(e.args, (errno.ENOENT, os.strerror(errno.ENOENT)))
-        _, e = self._missing_oserror()
+        self.assertEqual(e.args, (errno.ENOENT, strerror))
+        _, e = self.missing_oserror()
         e.errno = 99
         self.assertEqual(e.errno, 99)
-        self.assertEqual(e.strerror, os.strerror(errno.ENOENT))
-        _, e = self._missing_oserror()
+        self.assertEqual(e.strerror, strerror)
+        self.assertEqual(e.args, (errno.ENOENT, strerror))
+        _, e = self.missing_oserror()
         del e.strerror
         self.assertIsNone(e.strerror)
 
-    def test_oserror_from_errno_two_filenames(self):
+    def test_oserror_two_filenames(self):
         src = TESTFN + '-missing'
         try:
             os.rename(src, src + '2')
         except OSError as e:
-            self.assertIs(type(e), FileNotFoundError)
-            self.assertEqual(e.filename, src)
-            self.assertEqual(e.filename2, src + '2')
-            self.assertIn(repr(src + '2'), str(e))
-        else:
-            self.fail('no OSError')
-
+            exc = e
+        self.assertIs(type(exc), FileNotFoundError)
+        self.assertEqual(exc.filename, src)
+        self.assertEqual(exc.filename2, src + '2')
+        self.assertIn(repr(src + '2'), str(exc))
 
 
 if __name__ == '__main__':

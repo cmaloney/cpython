@@ -4,9 +4,8 @@
 #include "pycore_frame.h"         // _PyFrame_New_NoTrack()
 #include "pycore_interpframe.h"   // _PyFrame_GetCode()
 #include "pycore_genobject.h"     // _PyGen_GetGeneratorFromFrame()
-#include "pycore_pyerrors.h"      // _PyErr_SettleTraceback()
+#include "pycore_pyerrors.h"      // _PyErr_GetRaisedException()
 #include "pycore_pystate.h"       // _PyThreadState_GET()
-#include "pycore_tstate.h"        // _PyThreadStateImpl
 #include "pycore_stackref.h"      // _Py_VISIT_STACKREF()
 
 
@@ -23,6 +22,7 @@ _PyFrame_Traverse(_PyInterpreterFrame *frame, visitproc visit, void *arg)
 PyFrameObject *
 _PyFrame_MakeAndSetFrameObject(_PyInterpreterFrame *frame)
 {
+    // Not PyErr_GetRaisedException(): that would fill in the exception.
     PyThreadState *tstate = _PyThreadState_GET();
     PyObject *exc = _PyErr_GetRaisedException(tstate);
 
@@ -124,12 +124,7 @@ _PyFrame_ClearExceptCode(_PyInterpreterFrame *frame)
            FT_ATOMIC_LOAD_INT8_RELAXED(_PyGen_GetGeneratorFromFrame(frame)->gi_frame_state) == FRAME_CLEARED);
     // GH-99729: Clearing this frame can expose the stack (via finalizers). It's
     // crucial that this frame has been unlinked, and is no longer visible:
-    PyThreadState *tstate = _PyThreadState_GET();
-    assert(tstate->current_frame != frame);
-    // A traceback entry owed by this frame must be made while it exists.
-    if (((_PyThreadStateImpl *)tstate)->owed_tb_frame == frame) {
-        _PyErr_SettleTraceback(tstate);
-    }
+    assert(_PyThreadState_GET()->current_frame != frame);
     PyFrameObject *f = FT_ATOMIC_LOAD_PTR_RELAXED(frame->frame_obj);
     if (f != NULL) {
         FT_ATOMIC_STORE_PTR_RELAXED(frame->frame_obj, NULL);

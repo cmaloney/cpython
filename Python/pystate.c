@@ -2445,6 +2445,8 @@ detach_thread(PyThreadState *tstate, int detached_state)
     // XXX assert(tstate_is_alive(tstate) && tstate_is_bound(tstate));
     assert(_Py_atomic_load_int_relaxed(&tstate->state) == _Py_THREAD_ATTACHED);
     assert(tstate == current_fast_get());
+    // Another thread may run and see the exception: make its owed entry.
+    _PyErr_SettleTraceback(tstate);
     if (tstate->critical_section != 0) {
         _PyCriticalSection_SuspendAll(tstate);
     }
@@ -2968,11 +2970,6 @@ _PyThread_CurrentExceptions(void)
         _PyErr_StackItem *err_info = _PyErr_GetTopmostException(t);
         if (err_info == NULL) {
             continue;
-        }
-        // The world is stopped: this thread's owed traceback entry, if any,
-        // can be made.
-        if (((_PyThreadStateImpl *)t)->owed_tb_exc == err_info->exc_value) {
-            _PyErr_SettleTraceback(t);
         }
         PyObject *id = PyLong_FromUnsignedLong(t->thread_id);
         if (id == NULL) {
