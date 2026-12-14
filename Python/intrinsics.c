@@ -145,10 +145,9 @@ stopiteration_error(PyThreadState* tstate, PyObject *exc)
 {
     _PyInterpreterFrame *frame = tstate->current_frame;
     assert(frame->owner == FRAME_OWNED_BY_GENERATOR);
-    assert(PyExceptionInstance_Check(exc) || _PyPendingException_Check(exc));
-    PyObject *exc_type = _PyErr_ExceptionType(exc);
+    assert(PyExceptionInstance_Check(exc));
     const char *msg = NULL;
-    if (PyErr_GivenExceptionMatches(exc_type, PyExc_StopIteration)) {
+    if (PyErr_GivenExceptionMatches(exc, PyExc_StopIteration)) {
         msg = "generator raised StopIteration";
         if (_PyFrame_GetCode(frame)->co_flags & CO_ASYNC_GENERATOR) {
             msg = "async generator raised StopIteration";
@@ -158,7 +157,7 @@ stopiteration_error(PyThreadState* tstate, PyObject *exc)
         }
     }
     else if ((_PyFrame_GetCode(frame)->co_flags & CO_ASYNC_GENERATOR) &&
-            PyErr_GivenExceptionMatches(exc_type, PyExc_StopAsyncIteration))
+            PyErr_GivenExceptionMatches(exc, PyExc_StopAsyncIteration))
     {
         /* code in `gen` raised a StopAsyncIteration error:
         raise a RuntimeError.
@@ -176,10 +175,9 @@ stopiteration_error(PyThreadState* tstate, PyObject *exc)
             return NULL;
         }
         assert(PyExceptionInstance_Check(error));
-        exc = _PyErr_Materialize(tstate, exc);
         PyException_SetCause(error, Py_NewRef(exc));
         // Steal exc reference, rather than Py_NewRef+Py_DECREF
-        PyException_SetContext(error, exc);
+        PyException_SetContext(error, Py_NewRef(exc));
         Py_DECREF(message);
         return error;
     }
@@ -253,11 +251,8 @@ static PyObject *
 prep_reraise_star(PyThreadState* tstate, PyObject *orig, PyObject *excs)
 {
     assert(PyList_Check(excs));
-    // CHECK_EG_MATCH split the instance of a pending exception.
-    orig = _PyErr_Materialize(tstate, orig);
-    PyObject *res = _PyExc_PrepReraiseStar(orig, excs);
-    Py_DECREF(orig);
-    return res;
+    _PyErr_FillIn(tstate, orig);  // its traceback is copied
+    return _PyExc_PrepReraiseStar(orig, excs);
 }
 
 static PyObject *

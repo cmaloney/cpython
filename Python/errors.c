@@ -6,12 +6,13 @@
 #include "pycore_call.h"          // _PyObject_CallNoArgs()
 #include "pycore_ceval.h"         // _Py_ReachedRecursionLimitWithMargin()
 #include "pycore_fileutils.h"     // _PyFile_Flush
-#include "pycore_freelist.h"      // _Py_FREELIST_POP()
 #include "pycore_initconfig.h"    // _PyStatus_ERR()
 #include "pycore_interpframe.h"   // _PyFrame_GetFrameObject()
 #include "pycore_pyerrors.h"      // _PyErr_Format()
 #include "pycore_pystate.h"       // _PyThreadState_GET()
 #include "pycore_runtime.h"       // _Py_ID()
+#include "pycore_traceback.h"     // _PyTraceBack_FromFrameAt()
+#include "pycore_tstate.h"        // _PyThreadStateImpl
 #include "pycore_structseq.h"     // _PyStructSequence_FiniBuiltin()
 #include "pycore_traceback.h"     // _PyTraceBack_FromFrame()
 #include "pycore_unicodeobject.h" // _PyUnicode_Equal()
@@ -127,232 +128,8 @@ _PyErr_GetTopmostException(PyThreadState *tstate)
         exc_info = exc_info->previous_item;
     }
     assert(!Py_IsNone(exc_info->exc_value));
-    PyObject *exc = exc_info->exc_value;
-    if (exc != NULL && _PyPendingException_Check(exc)) {
-        // Callers expect an instance: make it, here for good.
-        exc_info->exc_value = _PyErr_Materialize(_PyThreadState_GET(), exc);
-        Py_DECREF(exc);
-    }
     return exc_info;
 }
-
-
-/* Pending exceptions: see pycore_pyerrors.h. */
-
-int
-_PyErr_CanDefer(PyObject *cls)
-{
-    if (!PyExceptionClass_Check(cls) || !Py_IS_TYPE(cls, &PyType_Type)) {
-        return 0;
-    }
-    PyTypeObject *tp = (PyTypeObject *)cls;
-    if (tp->tp_flags & _Py_TPFLAGS_STATIC_BUILTIN) {
-        return 1;
-    }
-    // The nearest builtin base makes the instance; a class defined in
-    // Python must not override __new__ or __init__.
-    PyTypeObject *base = tp;
-    while (base != NULL && (base->tp_flags & Py_TPFLAGS_HEAPTYPE)) {
-        base = base->tp_base;
-    }
-    return (base != NULL
-            && (base->tp_flags & _Py_TPFLAGS_STATIC_BUILTIN)
-            && tp->tp_new == base->tp_new
-            && tp->tp_init == base->tp_init);
-}
-
-int
-_PyErr_SetPending(PyThreadState *tstate, PyObject *cls)
-{
-    return _PyErr_SetPendingValue(tstate, cls, NULL, 0);
-}
-
-int
-_PyErr_SetPendingValue(PyThreadState *tstate, PyObject *cls,
-                       PyObject *value, int value_is_arg)
-{
-    assert(_PyErr_CanDefer(cls));
-    // The handled exception becomes __context__ when the instance is made.
-    // Made now if pending too, so that only the newest exception can owe a
-    // traceback entry to a running frame.
-    PyObject *context = _PyErr_GetTopmostException(tstate)->exc_value;
-    _PyPendingException *p = _Py_FREELIST_POP(_PyPendingException, pending_exceptions);
-    if (p == NULL) {
-        p = PyObject_New(_PyPendingException, &_PyPendingException_Type);
-        if (p == NULL) {
-            return -1;
-        }
-    }
-    p->type = Py_NewRef(cls);
-    p->value = Py_XNewRef(value);
-    p->value_is_arg = value_is_arg;
-    p->attr_name = NULL;
-    p->attr_obj = NULL;
-    p->attr_type = NULL;
-    p->context = Py_XNewRef(context);
-    p->traceback = NULL;
-    p->frame = NULL;
-    p->lasti = -1;
-    p->materialized = NULL;
-    _PyErr_SetRaisedException(tstate, (PyObject *)p);
-    return 0;
-}
-
-static void
-pending_add_owed_entry(_PyPendingException *p)
-{
-    // The owed frame is still running, so its frame object can be made.
-    assert(p->frame != NULL);
-    PyFrameObject *f = _PyFrame_GetFrameObject(p->frame);
-    if (f != NULL) {
-        PyObject *tb = _PyTraceBack_FromFrameAt(p->traceback, f, p->lasti);
-        if (tb != NULL) {
-            Py_XSETREF(p->traceback, tb);
-        }
-    }
-    p->frame = NULL;
-}
-
-PyObject *
-_PyErr_Materialize(PyThreadState *tstate, PyObject *exc)
-{
-    if (exc == NULL || !_PyPendingException_Check(exc)) {
-        return Py_XNewRef(exc);
-    }
-    _PyPendingException *p = (_PyPendingException *)exc;
-    if (p->materialized != NULL) {
-        return Py_NewRef(p->materialized);
-    }
-    // No exception may be set while cls() runs.
-    PyObject *saved = _PyErr_GetRaisedExceptionMaybePending(tstate);
-    PyObject *inst;
-    if (p->attr_type != NULL) {
-        PyObject *msg = PyUnicode_FromFormat(
-            "'%.100s' object has no attribute '%U'",
-            ((PyTypeObject *)p->attr_type)->tp_name, p->attr_name);
-        inst = msg ? PyObject_CallOneArg(p->type, msg) : NULL;
-        Py_XDECREF(msg);
-    }
-    else if (p->value_is_arg) {
-        inst = PyObject_CallOneArg(p->type, p->value);
-    }
-    else {
-        inst = _PyErr_CreateException(p->type, p->value);
-    }
-    if (inst != NULL && p->attr_name != NULL) {
-        // As _PyObject_SetAttributeErrorContext() does.
-        if (PyObject_SetAttr(inst, &_Py_ID(name), p->attr_name) < 0
-            || PyObject_SetAttr(inst, &_Py_ID(obj), p->attr_obj) < 0)
-        {
-            Py_CLEAR(inst);
-        }
-    }
-    if (inst == NULL) {
-        inst = _PyErr_GetRaisedException(tstate);  // MemoryError
-        assert(inst != NULL && PyExceptionInstance_Check(inst));
-    }
-    else {
-        assert(PyExceptionInstance_Check(inst));
-        if (p->frame != NULL) {
-            pending_add_owed_entry(p);
-        }
-        if (_PyErr_Occurred(tstate)) {
-            _PyErr_Clear(tstate);  // no traceback entry, then
-        }
-        if (p->traceback != NULL) {
-            PyException_SetTraceback(inst, p->traceback);
-        }
-        if (p->context != NULL && p->context != inst) {
-            PyException_SetContext(inst, Py_NewRef(p->context));
-        }
-    }
-    p->materialized = Py_NewRef(inst);
-    p->frame = NULL;
-    // From now on they belong to the instance alone.
-    Py_CLEAR(p->value);
-    Py_CLEAR(p->attr_name);
-    Py_CLEAR(p->attr_obj);
-    Py_CLEAR(p->attr_type);
-    Py_CLEAR(p->context);
-    Py_CLEAR(p->traceback);
-    assert(!_PyErr_Occurred(tstate));
-    tstate->current_exception = saved;
-    return inst;
-}
-
-void
-_PyErr_SetNoAttribute(PyThreadState *tstate, PyObject *obj, PyObject *name)
-{
-    if (_PyErr_SetPendingValue(tstate, PyExc_AttributeError, NULL, 0) < 0) {
-        return;
-    }
-    _PyPendingException *p = (_PyPendingException *)tstate->current_exception;
-    p->attr_name = Py_NewRef(name);
-    p->attr_obj = Py_NewRef(obj);
-    p->attr_type = Py_NewRef(Py_TYPE(obj));
-}
-
-void
-_PyErr_MaterializeCurrent(PyThreadState *tstate)
-{
-    PyObject *exc = tstate->current_exception;
-    if (exc != NULL && _PyPendingException_Check(exc)) {
-        tstate->current_exception = _PyErr_Materialize(tstate, exc);
-        Py_DECREF(exc);
-    }
-}
-
-void
-_PyErr_PendingRaisedIn(PyThreadState *tstate, _PyInterpreterFrame *frame)
-{
-    _PyPendingException *p = (_PyPendingException *)tstate->current_exception;
-    assert(_PyPendingException_Check(p) && p->materialized == NULL);
-    if (p->frame != NULL && p->frame != frame) {
-        pending_add_owed_entry(p);
-    }
-    p->frame = frame;
-    p->lasti = _PyInterpreterFrame_LASTI(frame);
-}
-
-void
-_PyErr_PendingFrameExit(PyThreadState *tstate, _PyInterpreterFrame *frame)
-{
-    PyObject *exc = tstate->current_exception;
-    if (exc != NULL && _PyPendingException_Check(exc)) {
-        _PyPendingException *p = (_PyPendingException *)exc;
-        if (p->frame == frame) {
-            PyObject *saved = _PyErr_GetRaisedExceptionMaybePending(tstate);
-            pending_add_owed_entry(p);
-            if (_PyErr_Occurred(tstate)) {
-                _PyErr_Clear(tstate);
-            }
-            tstate->current_exception = saved;
-        }
-    }
-}
-
-static void
-pending_dealloc(PyObject *op)
-{
-    _PyPendingException *p = (_PyPendingException *)op;
-    Py_CLEAR(p->type);
-    Py_CLEAR(p->value);
-    Py_CLEAR(p->attr_name);
-    Py_CLEAR(p->attr_obj);
-    Py_CLEAR(p->attr_type);
-    Py_CLEAR(p->context);
-    Py_CLEAR(p->traceback);
-    Py_CLEAR(p->materialized);
-    _Py_FREELIST_FREE(pending_exceptions, p, PyObject_Free);
-}
-
-PyTypeObject _PyPendingException_Type = {
-    PyVarObject_HEAD_INIT(&PyType_Type, 0)
-    .tp_name = "pending_exception",
-    .tp_basicsize = sizeof(_PyPendingException),
-    .tp_dealloc = pending_dealloc,
-    .tp_flags = Py_TPFLAGS_DEFAULT,
-};
 
 static PyObject *
 get_normalization_failure_note(PyThreadState *tstate, PyObject *exception, PyObject *value)
@@ -387,14 +164,6 @@ _PyErr_SetObject(PyThreadState *tstate, PyObject *exception, PyObject *value)
                       "_PyErr_SetObject: "
                       "exception %R is not a BaseException subclass",
                       exception);
-        return;
-    }
-    if (exception != NULL
-        && (value == NULL || !PyExceptionInstance_Check(value))
-        && _PyErr_CanDefer(exception))
-    {
-        // The instance is made only if something needs it.
-        (void)_PyErr_SetPendingValue(tstate, exception, value, 0);
         return;
     }
     /* Normalize the exception */
@@ -492,11 +261,6 @@ void
 _PyErr_SetKeyError(PyObject *arg)
 {
     PyThreadState *tstate = _PyThreadState_GET();
-
-    // KeyError(arg), made only if something needs it.
-    if (_PyErr_SetPendingValue(tstate, PyExc_KeyError, arg, 1) == 0) {
-        return;
-    }
 
     // PyObject_CallOneArg() must not be called with an exception set,
     // otherwise _Py_CheckFunctionResult() can fail if the function returned
@@ -749,11 +513,6 @@ PyObject *
 _PyErr_GetRaisedException(PyThreadState *tstate) {
     PyObject *exc = tstate->current_exception;
     tstate->current_exception = NULL;
-    if (exc != NULL && _PyPendingException_Check(exc)) {
-        PyObject *inst = _PyErr_Materialize(tstate, exc);
-        Py_DECREF(exc);
-        exc = inst;
-    }
     return exc;
 }
 
@@ -761,7 +520,91 @@ PyObject *
 PyErr_GetRaisedException(void)
 {
     PyThreadState *tstate = _PyThreadState_GET();
-    return _PyErr_GetRaisedException(tstate);
+    PyObject *exc = _PyErr_GetRaisedException(tstate);
+    _PyErr_FillIn(tstate, exc);
+    return exc;
+}
+
+
+/* Lazy exception contents: see pycore_pyerrors.h.
+
+   When an exception is raised in, or propagates into, a frame, the
+   interpreter records the traceback entry that frame owes it instead of
+   making a frame object and a traceback object. Only the newest such entry
+   can be owed: it is made (settled) when the frame exits, when another
+   entry is owed, or when something could see the traceback. An exception
+   caught and dropped in the frame it was raised in never gets one. */
+
+void
+_PyErr_OweTraceback(PyThreadState *tstate, _PyInterpreterFrame *frame)
+{
+    _PyThreadStateImpl *ts = (_PyThreadStateImpl *)tstate;
+    if (ts->owed_tb_exc != NULL) {
+        _PyErr_SettleTraceback(tstate);
+    }
+    assert(tstate->current_exception != NULL);
+    ts->owed_tb_exc = tstate->current_exception;
+    ts->owed_tb_frame = frame;
+    ts->owed_tb_lasti = _PyInterpreterFrame_LASTI(frame);
+}
+
+void
+_PyErr_SettleTraceback(PyThreadState *tstate)
+{
+    _PyThreadStateImpl *ts = (_PyThreadStateImpl *)tstate;
+    PyObject *exc = ts->owed_tb_exc;
+    if (exc == NULL) {
+        return;
+    }
+    _PyInterpreterFrame *frame = ts->owed_tb_frame;
+    ts->owed_tb_exc = NULL;
+    ts->owed_tb_frame = NULL;
+    Py_INCREF(exc);
+    PyObject *saved = _PyErr_GetRaisedException(tstate);
+    PyFrameObject *f = _PyFrame_GetFrameObject(frame);
+    if (f != NULL) {
+        PyBaseExceptionObject *e = (PyBaseExceptionObject *)exc;
+        PyObject *tb = _PyTraceBack_FromFrameAt(e->traceback, f,
+                                                ts->owed_tb_lasti);
+        if (tb != NULL) {
+            Py_XSETREF(e->traceback, tb);
+        }
+    }
+    // Out of memory: no traceback entry, then.
+    _PyErr_Clear(tstate);
+    _PyErr_SetRaisedException(tstate, saved);
+    Py_DECREF(exc);
+}
+
+void
+_PyErr_DropOwedTraceback(PyObject *exc)
+{
+    PyThreadState *tstate = _PyThreadState_GET();
+    if (tstate != NULL) {
+        _PyThreadStateImpl *ts = (_PyThreadStateImpl *)tstate;
+        if (ts->owed_tb_exc == exc) {
+            ts->owed_tb_exc = NULL;
+            ts->owed_tb_frame = NULL;
+        }
+    }
+}
+
+void
+_PyErr_FillIn(PyThreadState *tstate, PyObject *exc)
+{
+    if (exc == NULL || exc == Py_None) {
+        return;
+    }
+    if (((_PyThreadStateImpl *)tstate)->owed_tb_exc == exc) {
+        _PyErr_SettleTraceback(tstate);
+    }
+    if (((PyBaseExceptionObject *)exc)->args == NULL) {
+        PyObject *saved = _PyErr_GetRaisedException(tstate);
+        if (_PyException_EnsureArgs(exc) < 0) {
+            _PyErr_Clear(tstate);
+        }
+        _PyErr_SetRaisedException(tstate, saved);
+    }
 }
 
 void
@@ -785,6 +628,7 @@ void
 PyErr_Fetch(PyObject **p_type, PyObject **p_value, PyObject **p_traceback)
 {
     PyThreadState *tstate = _PyThreadState_GET();
+    _PyErr_FillIn(tstate, tstate->current_exception);
     _PyErr_Fetch(tstate, p_type, p_value, p_traceback);
 }
 
@@ -856,7 +700,9 @@ PyObject*
 PyErr_GetHandledException(void)
 {
     PyThreadState *tstate = _PyThreadState_GET();
-    return _PyErr_GetHandledException(tstate);
+    PyObject *exc = _PyErr_GetHandledException(tstate);
+    _PyErr_FillIn(tstate, exc);
+    return exc;
 }
 
 void
@@ -876,6 +722,7 @@ void
 PyErr_GetExcInfo(PyObject **p_type, PyObject **p_value, PyObject **p_traceback)
 {
     PyThreadState *tstate = _PyThreadState_GET();
+    _PyErr_FillIn(tstate, _PyErr_GetTopmostException(tstate)->exc_value);
     _PyErr_GetExcInfo(tstate, p_type, p_value, p_traceback);
 }
 

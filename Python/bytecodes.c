@@ -1925,7 +1925,7 @@ dummy_func(
             if (oparg) {
                 frame->instr_ptr = _PyFrame_GetBytecode(frame) + PyStackRef_UntagInt(values[0]);
             }
-            assert(exc && (PyExceptionInstance_Check(exc) || _PyPendingException_Check(exc)));
+            assert(exc && PyExceptionInstance_Check(exc));
             _PyErr_SetRaisedException(tstate, exc);
             monitor_reraise(tstate, frame, this_instr);
             goto exception_unwind;
@@ -1936,9 +1936,8 @@ dummy_func(
             (void)oparg;
             PyObject *exc = PyStackRef_AsPyObjectBorrow(exc_st);
 
-            assert(exc && (PyExceptionInstance_Check(exc) || _PyPendingException_Check(exc)));
-            int matches = PyErr_GivenExceptionMatches(_PyErr_ExceptionType(exc),
-                                                      PyExc_StopAsyncIteration);
+            assert(exc && PyExceptionInstance_Check(exc));
+            int matches = PyErr_GivenExceptionMatches(exc, PyExc_StopAsyncIteration);
             if (matches) {
                 DECREF_INPUTS();
             }
@@ -1962,8 +1961,7 @@ dummy_func(
         macro(END_ASYNC_FOR) = _END_ASYNC_FOR;
 
         tier1 inst(CLEANUP_THROW, (sub_iter, null_in, last_sent_val, exc_value_st -- none, null_out, value)) {
-            PyObject *exc_value = _PyEval_BorrowInstance(tstate,
-                PyStackRef_AsPyObjectBorrow(exc_value_st));
+            PyObject *exc_value = PyStackRef_AsPyObjectBorrow(exc_value_st);
             #if !_Py_TAIL_CALL_INTERP
             assert(throwflag);
             #endif
@@ -3386,8 +3384,7 @@ dummy_func(
         }
 
         inst(CHECK_EG_MATCH, (exc_value_st, match_type_st -- rest, match)) {
-            PyObject *exc_value = _PyEval_BorrowInstance(tstate,
-                PyStackRef_AsPyObjectBorrow(exc_value_st));
+            PyObject *exc_value = PyStackRef_AsPyObjectBorrow(exc_value_st);
             PyObject *match_type = PyStackRef_AsPyObjectBorrow(match_type_st);
             int err = _PyEval_CheckExceptStarTypeValid(tstate, match_type);
             if (err < 0) {
@@ -3412,28 +3409,21 @@ dummy_func(
             match = PyStackRef_FromPyObjectSteal(match_o);
         }
 
-        inst(CHECK_EXC_MATCH, (left, right -- left_out, b)) {
+        inst(CHECK_EXC_MATCH, (left, right -- left, b)) {
             PyObject *left_o = PyStackRef_AsPyObjectBorrow(left);
             PyObject *right_o = PyStackRef_AsPyObjectBorrow(right);
 
-            assert(PyExceptionInstance_Check(left_o) || _PyPendingException_Check(left_o));
+            assert(PyExceptionInstance_Check(left_o));
             int err = _PyEval_CheckExceptTypeValid(tstate, right_o);
             if (err < 0) {
                 ERROR_NO_POP();
             }
 
-            int res = PyErr_GivenExceptionMatches(_PyErr_ExceptionType(left_o), right_o);
+            int res = PyErr_GivenExceptionMatches(left_o, right_o);
             PyStackRef_CLOSE(right);
-            if (res && _PyPendingException_Check(left_o)
-                && !_PyEval_ExceptClauseDropsException(frame->instr_ptr)) {
-                // "except E as name": name gets the instance.
-                PyObject *inst = _PyErr_Materialize(tstate, left_o);
-                PyStackRef_CLOSE(left);
-                left_out = PyStackRef_FromPyObjectSteal(inst);
-            }
-            else {
-                left_out = left;
-                DEAD(left);
+            if (res && _PyEval_ExceptClauseBindsName(frame->instr_ptr)) {
+                // "except E as name": Python code gets the exception.
+                _PyErr_FillIn(tstate, left_o);
             }
             b = res ? PyStackRef_True : PyStackRef_False;
         }
@@ -4148,8 +4138,9 @@ dummy_func(
             */
             PyObject *exc, *tb;
 
-            PyObject *val_o = _PyEval_BorrowInstance(tstate, PyStackRef_AsPyObjectBorrow(val));
+            PyObject *val_o = PyStackRef_AsPyObjectBorrow(val);
             PyObject *exit_func_o = PyStackRef_AsPyObjectBorrow(exit_func);
+            _PyErr_FillIn(tstate, val_o);  // __exit__ gets the exception
 
             assert(val_o && PyExceptionInstance_Check(val_o));
             exc = PyExceptionInstance_Class(val_o);
@@ -4205,8 +4196,7 @@ dummy_func(
             else {
                 prev_exc = PyStackRef_None;
             }
-            assert(PyStackRef_ExceptionInstanceCheck(exc) ||
-                   _PyPendingException_Check(PyStackRef_AsPyObjectBorrow(exc)));
+            assert(PyStackRef_ExceptionInstanceCheck(exc));
             exc_info->exc_value = PyStackRef_AsPyObjectNew(exc);
             new_exc = exc;
             DEAD(exc);
@@ -6457,18 +6447,8 @@ dummy_func(
             /* Log traceback info. */
             assert(frame->owner != FRAME_OWNED_BY_INTERPRETER);
             if (!_PyFrame_IsIncomplete(frame)) {
-                PyObject *exc = tstate->current_exception;
-                if (_PyPendingException_Check(exc)
-                    && ((_PyPendingException *)exc)->materialized == NULL) {
-                    // The entry is made only if the instance is.
-                    _PyErr_PendingRaisedIn(tstate, frame);
-                }
-                else {
-                    PyFrameObject *f = _PyFrame_GetFrameObject(frame);
-                    if (f != NULL) {
-                        PyTraceBack_Here(f);
-                    }
-                }
+                // The entry is made only if something can see it.
+                _PyErr_OweTraceback(tstate, frame);
             }
             _PyEval_MonitorRaise(tstate, frame, next_instr-1);
             goto exception_unwind;
@@ -6509,14 +6489,7 @@ dummy_func(
                 available to the handler,
                 so a program can emulate the
                 Python main loop. */
-            PyObject *exc = _PyErr_GetRaisedExceptionMaybePending(tstate);
-            if (_PyPendingException_Check(exc)
-                && !no_tools_for_local_event(tstate, frame, PY_MONITORING_EVENT_EXCEPTION_HANDLED)) {
-                // A monitoring tool sees the instance.
-                PyObject *inst = _PyErr_Materialize(tstate, exc);
-                Py_DECREF(exc);
-                exc = inst;
-            }
+            PyObject *exc = _PyErr_GetRaisedException(tstate);
             _PyFrame_StackPush(frame, PyStackRef_FromPyObjectSteal(exc));
             next_instr = _PyFrame_GetBytecode(frame) + handler;
 
@@ -6547,16 +6520,12 @@ dummy_func(
             assert(_PyErr_Occurred(tstate));
             _Py_LeaveRecursiveCallPy(tstate);
             assert(frame->owner != FRAME_OWNED_BY_INTERPRETER);
-            // A traceback entry owed by this frame must be made while it runs.
-            _PyErr_PendingFrameExit(tstate, frame);
             // GH-99729: We need to unlink the frame *before* clearing it:
             _PyInterpreterFrame *dying = frame;
             frame = tstate->current_frame = dying->previous;
             _PyEval_FrameClearAndPop(tstate, dying);
             frame->return_offset = 0;
             if (frame->owner == FRAME_OWNED_BY_INTERPRETER) {
-                // A pending exception never leaves the interpreter.
-                _PyErr_MaterializeCurrent(tstate);
                 /* Restore previous frame and exit */
                 tstate->current_frame = frame->previous;
 #if !_Py_TAIL_CALL_INTERP

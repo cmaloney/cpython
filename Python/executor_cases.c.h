@@ -14081,17 +14081,13 @@
             _PyStackRef _stack_item_1 = _tos_cache1;
             match_type_st = _stack_item_1;
             exc_value_st = _stack_item_0;
+            PyObject *exc_value = PyStackRef_AsPyObjectBorrow(exc_value_st);
+            PyObject *match_type = PyStackRef_AsPyObjectBorrow(match_type_st);
             stack_pointer[0] = exc_value_st;
             stack_pointer[1] = match_type_st;
             stack_pointer += 2;
             ASSERT_WITHIN_STACK_BOUNDS(__FILE__, __LINE__);
             _PyFrame_SetStackPointer(frame, stack_pointer);
-            _PyFrame_StackPointerValidate(frame);
-            PyObject *exc_value = _PyEval_BorrowInstance(tstate,
-                PyStackRef_AsPyObjectBorrow(exc_value_st));
-            _PyFrame_StackPointerInvalidate(frame);
-            PyObject *match_type = PyStackRef_AsPyObjectBorrow(match_type_st);
-            assert(stack_pointer == _PyFrame_GetStackPointer(frame));
             _PyFrame_StackPointerValidate(frame);
             int err = _PyEval_CheckExceptStarTypeValid(tstate, match_type);
             _PyFrame_StackPointerInvalidate(frame);
@@ -14168,7 +14164,6 @@
             ASSERT_WITHIN_STACK_BOUNDS_IGNORING_CACHE(__FILE__, __LINE__);
             _PyStackRef right;
             _PyStackRef left;
-            _PyStackRef left_out;
             _PyStackRef b;
             _PyStackRef _stack_item_0 = _tos_cache0;
             _PyStackRef _stack_item_1 = _tos_cache1;
@@ -14176,7 +14171,7 @@
             left = _stack_item_0;
             PyObject *left_o = PyStackRef_AsPyObjectBorrow(left);
             PyObject *right_o = PyStackRef_AsPyObjectBorrow(right);
-            assert(PyExceptionInstance_Check(left_o) || _PyPendingException_Check(left_o));
+            assert(PyExceptionInstance_Check(left_o));
             stack_pointer[0] = left;
             stack_pointer[1] = right;
             stack_pointer += 2;
@@ -14191,7 +14186,7 @@
             }
             assert(stack_pointer == _PyFrame_GetStackPointer(frame));
             _PyFrame_StackPointerValidate(frame);
-            int res = PyErr_GivenExceptionMatches(_PyErr_ExceptionType(left_o), right_o);
+            int res = PyErr_GivenExceptionMatches(left_o, right_o);
             _PyFrame_StackPointerInvalidate(frame);
             stack_pointer += -1;
             ASSERT_WITHIN_STACK_BOUNDS(__FILE__, __LINE__);
@@ -14199,29 +14194,19 @@
             _PyFrame_StackPointerValidate(frame);
             PyStackRef_CLOSE(right);
             _PyFrame_StackPointerInvalidate(frame);
-            if (res && _PyPendingException_Check(left_o)
-                && !_PyEval_ExceptClauseDropsException(frame->instr_ptr)) {
+            if (res && _PyEval_ExceptClauseBindsName(frame->instr_ptr)) {
                 assert(stack_pointer == _PyFrame_GetStackPointer(frame));
                 _PyFrame_StackPointerValidate(frame);
-                PyObject *inst = _PyErr_Materialize(tstate, left_o);
+                _PyErr_FillIn(tstate, left_o);
                 _PyFrame_StackPointerInvalidate(frame);
-                stack_pointer += -1;
-                ASSERT_WITHIN_STACK_BOUNDS(__FILE__, __LINE__);
-                _PyFrame_SetStackPointer(frame, stack_pointer);
-                _PyFrame_StackPointerValidate(frame);
-                PyStackRef_CLOSE(left);
-                _PyFrame_StackPointerInvalidate(frame);
-                left_out = PyStackRef_FromPyObjectSteal(inst);
-            }
-            else {
-                left_out = left;
-                stack_pointer += -1;
             }
             b = res ? PyStackRef_True : PyStackRef_False;
             _tos_cache1 = b;
-            _tos_cache0 = left_out;
+            _tos_cache0 = left;
             _tos_cache2 = PyStackRef_ZERO_BITS;
             SET_CURRENT_CACHED_VALUES(2);
+            stack_pointer += -1;
+            ASSERT_WITHIN_STACK_BOUNDS(__FILE__, __LINE__);
             ASSERT_WITHIN_STACK_BOUNDS_IGNORING_CACHE(__FILE__, __LINE__);
             break;
         }
@@ -16390,6 +16375,8 @@
             exit_self = stack_pointer[-1];
             exit_func = stack_pointer[-2];
             PyObject *exc, *tb;
+            PyObject *val_o = PyStackRef_AsPyObjectBorrow(val);
+            PyObject *exit_func_o = PyStackRef_AsPyObjectBorrow(exit_func);
             stack_pointer[0] = lasti;
             stack_pointer[1] = _stack_item_1;
             stack_pointer[2] = val;
@@ -16397,9 +16384,8 @@
             ASSERT_WITHIN_STACK_BOUNDS(__FILE__, __LINE__);
             _PyFrame_SetStackPointer(frame, stack_pointer);
             _PyFrame_StackPointerValidate(frame);
-            PyObject *val_o = _PyEval_BorrowInstance(tstate, PyStackRef_AsPyObjectBorrow(val));
+            _PyErr_FillIn(tstate, val_o);
             _PyFrame_StackPointerInvalidate(frame);
-            PyObject *exit_func_o = PyStackRef_AsPyObjectBorrow(exit_func);
             assert(val_o && PyExceptionInstance_Check(val_o));
             exc = PyExceptionInstance_Class(val_o);
             PyObject *original_tb = tb = PyException_GetTraceback(val_o);
@@ -16451,8 +16437,7 @@
             else {
                 prev_exc = PyStackRef_None;
             }
-            assert(PyStackRef_ExceptionInstanceCheck(exc) ||
-                   _PyPendingException_Check(PyStackRef_AsPyObjectBorrow(exc)));
+            assert(PyStackRef_ExceptionInstanceCheck(exc));
             exc_info->exc_value = PyStackRef_AsPyObjectNew(exc);
             new_exc = exc;
             _tos_cache1 = new_exc;
@@ -16479,8 +16464,7 @@
             else {
                 prev_exc = PyStackRef_None;
             }
-            assert(PyStackRef_ExceptionInstanceCheck(exc) ||
-                   _PyPendingException_Check(PyStackRef_AsPyObjectBorrow(exc)));
+            assert(PyStackRef_ExceptionInstanceCheck(exc));
             exc_info->exc_value = PyStackRef_AsPyObjectNew(exc);
             new_exc = exc;
             _tos_cache1 = new_exc;
@@ -16506,8 +16490,7 @@
             else {
                 prev_exc = PyStackRef_None;
             }
-            assert(PyStackRef_ExceptionInstanceCheck(exc) ||
-                   _PyPendingException_Check(PyStackRef_AsPyObjectBorrow(exc)));
+            assert(PyStackRef_ExceptionInstanceCheck(exc));
             exc_info->exc_value = PyStackRef_AsPyObjectNew(exc);
             new_exc = exc;
             _tos_cache2 = new_exc;

@@ -936,7 +936,7 @@ _PyPegen_number_token(Parser *p)
         // The only way a ValueError should happen in _this_ code is via
         // PyLong_FromString hitting a length limit.
         if (tstate->current_exception != NULL &&
-            _PyErr_Occurred(tstate) == PyExc_ValueError
+            Py_TYPE(tstate->current_exception) == (PyTypeObject *)PyExc_ValueError
         ) {
             PyObject *exc = PyErr_GetRaisedException();
             /* Intentionally omitting columns to avoid a wall of 1000s of '^'s

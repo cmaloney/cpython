@@ -2969,6 +2969,11 @@ _PyThread_CurrentExceptions(void)
         if (err_info == NULL) {
             continue;
         }
+        // The world is stopped: this thread's owed traceback entry, if any,
+        // can be made.
+        if (((_PyThreadStateImpl *)t)->owed_tb_exc == err_info->exc_value) {
+            _PyErr_SettleTraceback(t);
+        }
         PyObject *id = PyLong_FromUnsignedLong(t->thread_id);
         if (id == NULL) {
             goto fail;

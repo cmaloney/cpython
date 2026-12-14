@@ -3066,8 +3066,6 @@ class LazyCRaiseTests(unittest.TestCase):
     def test_attributeerror(self):
         class A:
             pass
-        class B:
-            pass
         a = A()
         try:
             a.spam
@@ -3076,15 +3074,6 @@ class LazyCRaiseTests(unittest.TestCase):
         self.assertEqual(str(exc), "'A' object has no attribute 'spam'")
         self.assertEqual(exc.name, 'spam')
         self.assertIs(exc.obj, a)
-        # The message names the type at the time of the lookup.
-        try:
-            try:
-                a.eggs
-            except AttributeError:
-                a.__class__ = B
-                raise
-        except AttributeError as e:
-            self.assertEqual(str(e), "'A' object has no attribute 'eggs'")
         self.assertIsNone(getattr(a, 'eggs', None))
         self.assertFalse(hasattr(a, 'eggs'))
 

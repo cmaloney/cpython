@@ -2288,6 +2288,8 @@ _PyEval_ExceptionGroupMatch(_PyInterpreterFrame *frame, PyObject* exc_value,
         return 0;
     }
     assert(PyExceptionInstance_Check(exc_value));
+    // Splitting an exception group copies its traceback.
+    _PyErr_FillIn(_PyThreadState_GET(), exc_value);
 
     if (PyErr_GivenExceptionMatches(exc_value, match_type)) {
         /* Full match of exc itself */

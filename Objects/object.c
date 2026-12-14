@@ -957,7 +957,6 @@ _PyObject_ClearFreeLists(struct _Py_freelists *freelists, int is_finalization)
     clear_freelist(&freelists->pycmethodobject, is_finalization, PyObject_GC_Del);
     clear_freelist(&freelists->pymethodobjects, is_finalization, free_object);
     clear_freelist(&freelists->tracebacks, is_finalization, PyObject_GC_Del);
-    clear_freelist(&freelists->pending_exceptions, is_finalization, PyObject_Free);
 }
 
 /*
@@ -1288,20 +1287,9 @@ _PyObject_SetAttributeErrorContext(PyObject* v, PyObject* name)
     if (!PyErr_ExceptionMatches(PyExc_AttributeError)){
         return 0;
     }
-    PyObject *cur = _PyThreadState_GET()->current_exception;
-    if (_PyPendingException_Check(cur)) {
-        _PyPendingException *p = (_PyPendingException *)cur;
-        if (p->materialized == NULL) {
-            // Set when the instance is made.
-            if (p->attr_name == NULL) {
-                p->attr_name = Py_NewRef(name);
-                p->attr_obj = Py_NewRef(v);
-            }
-            return 0;
-        }
-    }
     // Intercept AttributeError exceptions and augment them to offer suggestions later.
-    PyObject *exc = PyErr_GetRaisedException();
+    PyThreadState *tstate = _PyThreadState_GET();
+    PyObject *exc = _PyErr_GetRaisedException(tstate);
     if (!PyErr_GivenExceptionMatches(exc, PyExc_AttributeError)) {
         goto restore;
     }
@@ -1317,7 +1305,7 @@ _PyObject_SetAttributeErrorContext(PyObject* v, PyObject* name)
         return 1;
     }
 restore:
-    PyErr_SetRaisedException(exc);
+    _PyErr_SetRaisedException(tstate, exc);
     return 0;
 }
 
@@ -2651,7 +2639,6 @@ static PyTypeObject* static_types[_Py_NUM_MANAGED_PREINITIALIZED_TYPES] = {
     &_PyNamespace_Type,
     &_PyNone_Type,
     &_PyNotImplemented_Type,
-    &_PyPendingException_Type,
     &_PyPositionsIterator,
     &_PyTemplate_Type,
     &_PyTemplateIter_Type,
@@ -3346,12 +3333,8 @@ py_dealloc(PyObject *op)
 
 #ifdef Py_DEBUG
     // gh-89373: The tp_dealloc function must leave the current exception
-    // unchanged. Materializing a pending exception does not count.
-    if (tstate != NULL && tstate->current_exception != old_exc
-        && !(old_exc != NULL && _PyPendingException_Check(old_exc)
-             && ((_PyPendingException *)old_exc)->materialized
-                == tstate->current_exception))
-    {
+    // unchanged.
+    if (tstate != NULL && tstate->current_exception != old_exc) {
         const char *err;
         if (old_exc == NULL) {
             err = "Deallocator of type '%s' raised an exception";
