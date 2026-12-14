@@ -1,0 +1,2 @@
+Fix :class:`asyncio.ProactorEventLoop` transports passing data received just
+before :meth:`~asyncio.BaseTransport.close` to the protocol.
