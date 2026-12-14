@@ -154,14 +154,9 @@ you\'ll probably have to override _wrap_chunks().''')
         self.assertEqual(get_spec(range),
                 "range(stop) -> range object\n"
                 "range(start, stop[, step]) -> range object")
-
-        # Test max lines
-        self.assertEqual(get_spec(bytes), '''\
-bytes(iterable_of_ints) -> bytes
-bytes(string, encoding[, errors]) -> bytes
-bytes(bytes_or_buffer) -> immutable copy of bytes_or_buffer
-bytes(int) -> bytes object of size given by the parameter initialized with null bytes
-bytes() -> empty bytes object''')
+        self.assertEqual(get_spec(bytes),
+                "bytes(source, encoding, errors='strict')\n"
+                "bytes(source=b'')")
 
     def test_multiline_docstring_2(self):
         # Test more than max lines

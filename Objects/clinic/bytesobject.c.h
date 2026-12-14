@@ -1373,6 +1373,18 @@ bytes_new_from_object(PyTypeObject *type, PyObject *const *args, Py_ssize_t narg
     return return_value;
 }
 
+PyDoc_STRVAR(bytes_new__doc__,
+"bytes(source, encoding, errors=\'strict\')\n"
+"bytes(source=b\'\')\n"
+"\n"
+"Construct an immutable array of bytes.\n"
+"\n"
+"The source can be:\n"
+"  - an iterable yielding integers in range(256)\n"
+"  - a text string encoded using the specified encoding\n"
+"  - any object implementing the buffer API.\n"
+"  - an integer");
+
 static PyObject *
 bytes_new_impl(PyTypeObject *type, PyObject *x, const char *encoding,
                const char *errors);
@@ -1530,4 +1542,4 @@ skip_optional:
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=c9533ac094d097b2 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=4979a2f34d4e25dd input=a9049054013a1b77]*/

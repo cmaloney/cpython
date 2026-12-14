@@ -2931,14 +2931,14 @@ bytes.__new__ as bytes_new_encoded
 
     source as x: object(guard='PyUnicode_Check')
     encoding: str
-    errors: str = NULL
+    errors: str(c_default="NULL") = 'strict'
 
 [clinic start generated code]*/
 
 static PyObject *
 bytes_new_encoded_impl(PyTypeObject *type, PyObject *x, const char *encoding,
                        const char *errors)
-/*[clinic end generated code: output=3657dd1bef91256d input=a07d6e0e45bc1b6c]*/
+/*[clinic end generated code: output=3657dd1bef91256d input=5e2589114c8f1cca]*/
 
 {
     /* Encode via the codec registry */
@@ -2950,7 +2950,7 @@ bytes_new_encoded_impl(PyTypeObject *type, PyObject *x, const char *encoding,
 }
 
 /*[clinic input]
-@overload
+@overload undocumented
 @classmethod
 bytes.__new__ as bytes_new_from_object
 
@@ -2960,7 +2960,7 @@ bytes.__new__ as bytes_new_from_object
 
 static PyObject *
 bytes_new_from_object_impl(PyTypeObject *type, PyObject *x)
-/*[clinic end generated code: output=275b14f86f5107fc input=c28800bca180a198]*/
+/*[clinic end generated code: output=275b14f86f5107fc input=042ea79739f629e4]*/
 
 {
     PyObject *bytes;
@@ -3034,18 +3034,26 @@ bytes_new_from_object_impl(PyTypeObject *type, PyObject *x)
 /*[clinic input]
 @vectorcall
 @classmethod
+@text_signature "(source=b'')"
 bytes.__new__ as bytes_new
 
     source as x: object = NULL
     encoding: str = NULL
     errors: str = NULL
 
+Construct an immutable array of bytes.
+
+The source can be:
+  - an iterable yielding integers in range(256)
+  - a text string encoded using the specified encoding
+  - any object implementing the buffer API.
+  - an integer
 [clinic start generated code]*/
 
 static PyObject *
 bytes_new_impl(PyTypeObject *type, PyObject *x, const char *encoding,
                const char *errors)
-/*[clinic end generated code: output=1e0c471be311a425 input=b0248d22e221a095]*/
+/*[clinic end generated code: output=1e0c471be311a425 input=cf8eb696e51a79c6]*/
 {
     /* The overloads handle the positional calls; this routes the calls
        with keyword arguments to them and rejects the rest. */
@@ -3281,19 +3289,6 @@ bytes_subtype_new(PyTypeObject *type, PyObject *tmp)
     return pnew;
 }
 
-PyDoc_STRVAR(bytes_doc,
-"bytes(iterable_of_ints) -> bytes\n\
-bytes(string, encoding[, errors]) -> bytes\n\
-bytes(bytes_or_buffer) -> immutable copy of bytes_or_buffer\n\
-bytes(int) -> bytes object of size given by the parameter initialized with null bytes\n\
-bytes() -> empty bytes object\n\
-\n\
-Construct an immutable array of bytes from:\n\
-  - an iterable yielding integers in range(256)\n\
-  - a text string encoded using the specified encoding\n\
-  - any object implementing the buffer API.\n\
-  - an integer");
-
 static PyObject *bytes_iter(PyObject *seq);
 
 
@@ -3361,7 +3356,7 @@ PyTypeObject PyBytes_Type = {
     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE |
         Py_TPFLAGS_BYTES_SUBCLASS |
         _Py_TPFLAGS_MATCH_SELF,               /* tp_flags */
-    bytes_doc,                                  /* tp_doc */
+    bytes_new__doc__,                           /* tp_doc */
     0,                                          /* tp_traverse */
     0,                                          /* tp_clear */
     bytes_richcompare,                          /* tp_richcompare */
