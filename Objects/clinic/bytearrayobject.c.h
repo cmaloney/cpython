@@ -140,6 +140,19 @@ bytearray_init_from_object(PyObject *self, PyObject *const *args, Py_ssize_t nar
     return return_value;
 }
 
+PyDoc_STRVAR(bytearray___init____doc__,
+"bytearray(source, encoding, errors=\'strict\')\n"
+"bytearray(source=b\'\')\n"
+"\n"
+"Construct a mutable bytearray object.\n"
+"\n"
+"The source can be:\n"
+"  - an iterable yielding integers in range(256)\n"
+"  - a text string encoded using the specified encoding\n"
+"  - a bytes or a buffer object\n"
+"  - any object implementing the buffer API.\n"
+"  - an integer");
+
 static int
 bytearray___init___impl(PyByteArrayObject *self, PyObject *arg,
                         const char *encoding, const char *errors);
@@ -2081,4 +2094,4 @@ bytearray_sizeof(PyObject *self, PyObject *Py_UNUSED(ignored))
 {
     return bytearray_sizeof_impl((PyByteArrayObject *)self);
 }
-/*[clinic end generated code: output=1b723b01990e7970 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=990302652c7a0283 input=a9049054013a1b77]*/

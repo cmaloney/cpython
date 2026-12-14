@@ -1007,14 +1007,14 @@ bytearray.__init__ as bytearray_init_encoded
 
     source as arg: object(guard='PyUnicode_Check')
     encoding: str
-    errors: str = NULL
+    errors: str(c_default="NULL") = 'strict'
 
 [clinic start generated code]*/
 
 static int
 bytearray_init_encoded_impl(PyByteArrayObject *self, PyObject *arg,
                             const char *encoding, const char *errors)
-/*[clinic end generated code: output=0f4f497deb52eada input=1fd6454d4b054f93]*/
+/*[clinic end generated code: output=0f4f497deb52eada input=b4e54624b3fc6e9c]*/
 {
     /* Encode via the codec registry */
     PyObject *encoded, *new;
@@ -1046,7 +1046,7 @@ bytearray_init_encoded_impl(PyByteArrayObject *self, PyObject *arg,
 }
 
 /*[clinic input]
-@overload
+@overload undocumented
 bytearray.__init__ as bytearray_init_from_object
 
     source as arg: object
@@ -1055,7 +1055,7 @@ bytearray.__init__ as bytearray_init_from_object
 
 static int
 bytearray_init_from_object_impl(PyByteArrayObject *self, PyObject *arg)
-/*[clinic end generated code: output=50d419766d26923b input=083abeaa194ced8e]*/
+/*[clinic end generated code: output=50d419766d26923b input=3448b54e27deff51]*/
 {
     Py_ssize_t count;
     PyObject *it;
@@ -1208,18 +1208,27 @@ slowpath:
 
 /*[clinic input]
 @vectorcall
+@text_signature "(source=b'')"
 bytearray.__init__
 
     source as arg: object = NULL
     encoding: str = NULL
     errors: str = NULL
 
+Construct a mutable bytearray object.
+
+The source can be:
+  - an iterable yielding integers in range(256)
+  - a text string encoded using the specified encoding
+  - a bytes or a buffer object
+  - any object implementing the buffer API.
+  - an integer
 [clinic start generated code]*/
 
 static int
 bytearray___init___impl(PyByteArrayObject *self, PyObject *arg,
                         const char *encoding, const char *errors)
-/*[clinic end generated code: output=4ce1304649c2f8b3 input=24ddb84055f432dd]*/
+/*[clinic end generated code: output=4ce1304649c2f8b3 input=4f92848fd3acdad8]*/
 {
     /* The overloads handle the positional calls; this routes the calls
        with keyword arguments to them and rejects the rest. */
@@ -3042,21 +3051,6 @@ static PyNumberMethods bytearray_as_number = {
     bytearray_mod,  /*nb_remainder*/
 };
 
-PyDoc_STRVAR(bytearray_doc,
-"bytearray(iterable_of_ints) -> bytearray\n\
-bytearray(string, encoding[, errors]) -> bytearray\n\
-bytearray(bytes_or_buffer) -> mutable copy of bytes_or_buffer\n\
-bytearray(int) -> bytes array of size given by the parameter initialized with null bytes\n\
-bytearray() -> empty bytes array\n\
-\n\
-Construct a mutable bytearray object from:\n\
-  - an iterable yielding integers in range(256)\n\
-  - a text string encoded using the specified encoding\n\
-  - a bytes or a buffer object\n\
-  - any object implementing the buffer API.\n\
-  - an integer");
-
-
 static PyObject *bytearray_iter(PyObject *seq);
 
 PyTypeObject PyByteArray_Type = {
@@ -3081,7 +3075,7 @@ PyTypeObject PyByteArray_Type = {
     &bytearray_as_buffer,               /* tp_as_buffer */
     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE |
         _Py_TPFLAGS_MATCH_SELF,       /* tp_flags */
-    bytearray_doc,                      /* tp_doc */
+    bytearray___init____doc__,          /* tp_doc */
     0,                                  /* tp_traverse */
     0,                                  /* tp_clear */
     bytearray_richcompare,              /* tp_richcompare */
