@@ -8,6 +8,7 @@ preserve
 #include "pycore_critical_section.h"// Py_BEGIN_CRITICAL_SECTION()
 #include "pycore_modsupport.h"    // _PyArg_CheckPositional()
 #include "pycore_runtime.h"       // _Py_SINGLETON()
+#include "pycore_tuple.h"         // _PyTuple_ITEMS()
 
 PyDoc_STRVAR(deque_pop__doc__,
 "pop($self, /)\n"
@@ -624,7 +625,8 @@ deque___reversed__(PyObject *deque, PyObject *Py_UNUSED(ignored))
 }
 
 static int
-defdict_init_impl(PyObject *self, PyObject *default_factory, PyObject *args,
+defdict_init_impl(PyObject *self, PyObject *default_factory,
+                  PyObject * const *args, Py_ssize_t args_length,
                   PyObject *kwargs);
 
 static int
@@ -632,7 +634,8 @@ defdict_init(PyObject *self, PyObject *args, PyObject *kwargs)
 {
     int return_value = -1;
     PyObject *default_factory = Py_None;
-    PyObject *__clinic_args = NULL;
+    PyObject * const *__clinic_args;
+    Py_ssize_t args_length;
     PyObject *__clinic_kwargs = NULL;
 
     if (PyTuple_GET_SIZE(args) < 1) {
@@ -640,16 +643,10 @@ defdict_init(PyObject *self, PyObject *args, PyObject *kwargs)
     }
     default_factory = PyTuple_GET_ITEM(args, 0);
 skip_optional:
-    __clinic_args = PyTuple_GetSlice(args, 1, PY_SSIZE_T_MAX);
-    if (!__clinic_args) {
-        goto exit;
-    }
+    __clinic_args = PyTuple_GET_SIZE(args) > 1 ? _PyTuple_ITEMS(args) + 1 : _PyTuple_ITEMS(args);
+    args_length = Py_MAX(0, PyTuple_GET_SIZE(args) - 1);
     __clinic_kwargs = kwargs;
-    return_value = defdict_init_impl(self, default_factory, __clinic_args, __clinic_kwargs);
-
-exit:
-    /* Cleanup for args */
-    Py_XDECREF(__clinic_args);
+    return_value = defdict_init_impl(self, default_factory, __clinic_args, args_length, __clinic_kwargs);
 
     return return_value;
 }
@@ -663,7 +660,8 @@ defdict_vectorcall(PyObject *type, PyObject *const *args,
     PyObject *self;
     int _result;
     PyObject *default_factory = Py_None;
-    PyObject *__clinic_args = NULL;
+    PyObject * const *__clinic_args;
+    Py_ssize_t args_length;
     PyObject *__clinic_kwargs = NULL;
 
     assert(_PyType_CAST(type)->tp_init == defdict_init);
@@ -675,12 +673,8 @@ defdict_vectorcall(PyObject *type, PyObject *const *args,
     }
     default_factory = args[0];
 skip_optional:
-    __clinic_args = nargs > 1
-        ? PyTuple_FromArray(args + 1, nargs - 1)
-        : PyTuple_New(0);
-    if (__clinic_args == NULL) {
-        goto exit;
-    }
+    __clinic_args = nargs > 1 ? args + 1 : args;
+    args_length = Py_MAX(0, nargs - 1);
     if (kwnames != NULL) {
         __clinic_kwargs = _PyStack_AsDict(args + nargs, kwnames);
         if (__clinic_kwargs == NULL) {
@@ -692,7 +686,7 @@ skip_optional:
     if (self == NULL) {
         goto exit;
     }
-    _result = defdict_init_impl((PyObject *)self, default_factory, __clinic_args, __clinic_kwargs);
+    _result = defdict_init_impl((PyObject *)self, default_factory, __clinic_args, args_length, __clinic_kwargs);
     if (_result != 0) {
         Py_DECREF(self);
         goto exit;
@@ -700,8 +694,6 @@ skip_optional:
     return_value = self;
 
 exit:
-    /* Cleanup for args */
-    Py_XDECREF(__clinic_args);
     /* Cleanup for kwargs */
     Py_XDECREF(__clinic_kwargs);
 
@@ -767,4 +759,4 @@ tuplegetter_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=202eb3a2bfec283e input=a9049054013a1b77]*/
+/*[clinic end generated code: output=9531dc03309869b4 input=a9049054013a1b77]*/

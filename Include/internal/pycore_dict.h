@@ -67,6 +67,9 @@ extern Py_ssize_t _PyDict_SizeOf_LockHeld(PyDictObject *);
 */
 PyAPI_FUNC(int) _PyDict_MergeUniq(PyObject *mp, PyObject *other, PyObject **dupkey);
 
+// Update from a mapping or an iterable of pairs, like dict(arg).
+extern int _PyDict_UpdateArg(PyObject *self, PyObject *arg);
+
 extern void _PyDict_DebugMallocStats(FILE *out);
 
 

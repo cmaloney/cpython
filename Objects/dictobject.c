@@ -4122,8 +4122,8 @@ dict_fromkeys_impl(PyTypeObject *type, PyObject *iterable, PyObject *value)
 }
 
 /* Single-arg dict update; used by dict_update_common and operators. */
-static int
-dict_update_arg(PyObject *self, PyObject *arg)
+int
+_PyDict_UpdateArg(PyObject *self, PyObject *arg)
 {
     if (PyAnyDict_CheckExact(arg)) {
         return dict_merge(self, arg, 1, NULL);
@@ -4149,7 +4149,7 @@ dict_update_common(PyObject *self, PyObject *args, PyObject *kwds,
         result = -1;
     }
     else if (arg != NULL) {
-        result = dict_update_arg(self, arg);
+        result = _PyDict_UpdateArg(self, arg);
     }
 
     if (result == 0 && kwds != NULL) {
@@ -5354,7 +5354,7 @@ _PyDict_Or(PyObject *self, PyObject *other)
     if (new == NULL) {
         return NULL;
     }
-    if (dict_update_arg(new, other)) {
+    if (_PyDict_UpdateArg(new, other)) {
         Py_DECREF(new);
         return NULL;
     }
@@ -5388,7 +5388,7 @@ frozendict_or(PyObject *self, PyObject *other)
 PyObject *
 _PyDict_IOr(PyObject *self, PyObject *other)
 {
-    if (dict_update_arg(self, other)) {
+    if (_PyDict_UpdateArg(self, other)) {
         return NULL;
     }
     return Py_NewRef(self);
@@ -5571,7 +5571,7 @@ dict_vectorcall(PyObject *type, PyObject * const*args,
         return NULL;
     }
     if (nargs == 1) {
-        if (dict_update_arg(self, args[0]) < 0) {
+        if (_PyDict_UpdateArg(self, args[0]) < 0) {
             Py_DECREF(self);
             return NULL;
         }
@@ -5613,7 +5613,7 @@ frozendict_vectorcall(PyObject *type, PyObject * const*args,
         return NULL;
     }
     if (nargs == 1) {
-        if (dict_update_arg(self, args[0]) < 0) {
+        if (_PyDict_UpdateArg(self, args[0]) < 0) {
             Py_DECREF(self);
             return NULL;
         }

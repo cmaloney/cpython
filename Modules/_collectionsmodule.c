@@ -2461,30 +2461,41 @@ defdict_tp_clear(PyObject *op)
 _collections.defaultdict.__init__ as defdict_init
     default_factory: object = None
     /
-    *args: tuple
+    *args: array
     **kwargs: dict
 [clinic start generated code]*/
 
 static int
-defdict_init_impl(PyObject *self, PyObject *default_factory, PyObject *args,
+defdict_init_impl(PyObject *self, PyObject *default_factory,
+                  PyObject * const *args, Py_ssize_t args_length,
                   PyObject *kwargs)
-/*[clinic end generated code: output=af68ec37fc3b209b input=3809f9457f1187f1]*/
+/*[clinic end generated code: output=6a69e4da16b023c9 input=e957647795e17d5b]*/
 {
     defdictobject *dd = defdictobject_CAST(self);
     PyObject *olddefault = dd->default_factory;
-    PyObject *newargs;
-    int result;
+    int result = 0;
 
     if (!PyCallable_Check(default_factory) && default_factory != Py_None) {
         PyErr_SetString(PyExc_TypeError,
                         "first argument must be callable or None");
         return -1;
     }
-    newargs = Py_NewRef(args);
-
     dd->default_factory = Py_NewRef(default_factory);
-    result = PyDict_Type.tp_init(self, newargs, kwargs);
-    Py_DECREF(newargs);
+    /* Same checks and order as dict.__init__(*args, **kwargs). */
+    if (!_PyArg_CheckPositional("dict", args_length, 0, 1)) {
+        result = -1;
+    }
+    else if (args_length) {
+        result = _PyDict_UpdateArg(self, args[0]);
+    }
+    if (result == 0 && kwargs != NULL) {
+        if (PyArg_ValidateKeywordArguments(kwargs)) {
+            result = PyDict_Merge(self, kwargs, 1);
+        }
+        else {
+            result = -1;
+        }
+    }
     Py_XDECREF(olddefault);
     return result;
 }
