@@ -189,13 +189,17 @@ class _ProactorReadPipeTransport(_ProactorBasePipeTransport,
                                  transports.ReadTransport):
     """Transport for read pipes."""
 
+    # The read size doubles while reads come back full and resets on a short
+    # read, since a pending read holds its buffer while the peer is idle.
+    max_size = 256 * 1024
+
     def __init__(self, loop, sock, protocol, waiter=None,
                  extra=None, server=None, buffer_size=65536):
         self._pending_data = None
         self._paused = True
         super().__init__(loop, sock, protocol, waiter, extra, server)
 
-        self._buffer_size = buffer_size
+        self._buffer_size = self._read_size = buffer_size
         self._loop.call_soon(self._loop_reading)
         self._paused = False
 
@@ -293,6 +297,10 @@ class _ProactorReadPipeTransport(_ProactorBasePipeTransport,
                     if not data:
                         # we got end-of-file so no need to reschedule a new read
                         return
+                    if len(data) < self._read_size:
+                        self._read_size = self._buffer_size
+                    else:
+                        self._read_size = min(len(data) * 2, self.max_size)
                 else:
                     # the future will be replaced by next proactor.recv call
                     fut.cancel()
@@ -306,7 +314,7 @@ class _ProactorReadPipeTransport(_ProactorBasePipeTransport,
 
             if not self._paused:
                 # reschedule a new read
-                self._read_fut = self._loop._proactor.recv(self._sock, self._buffer_size)
+                self._read_fut = self._loop._proactor.recv(self._sock, self._read_size)
         except ConnectionAbortedError as exc:
             if not self._closing:
                 self._fatal_error(exc, 'Fatal read error on pipe transport')
