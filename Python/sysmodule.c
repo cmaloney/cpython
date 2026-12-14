@@ -858,7 +858,7 @@ sys_exception_impl(PyObject *module)
     PyThreadState *tstate = _PyThreadState_GET();
     _PyErr_StackItem *err_info = _PyErr_GetTopmostException(tstate);
     if (err_info->exc_value != NULL) {
-        _PyErr_FillIn(tstate, err_info->exc_value);
+        _PyErr_SettleTracebackOf(tstate, err_info->exc_value);
         return Py_NewRef(err_info->exc_value);
     }
     Py_RETURN_NONE;
@@ -880,7 +880,7 @@ sys_exc_info_impl(PyObject *module)
 {
     PyThreadState *tstate = _PyThreadState_GET();
     _PyErr_StackItem *err_info = _PyErr_GetTopmostException(tstate);
-    _PyErr_FillIn(tstate, err_info->exc_value);
+    _PyErr_SettleTracebackOf(tstate, err_info->exc_value);
     return _PyErr_StackItemToExcInfoTuple(err_info);
 }
 

@@ -3133,6 +3133,59 @@ class LazyCRaiseTests(unittest.TestCase):
         self.assertIs(type(exc), KeyError)
         self.assertEqual(exc.args, (1,))
 
+    def _missing_oserror(self):
+        name = TESTFN + '-missing'
+        try:
+            os.stat(name)
+        except OSError as e:
+            return name, e
+        self.fail('no OSError')
+
+    def test_oserror_from_errno(self):
+        name, e = self._missing_oserror()
+        self.assertIs(type(e), FileNotFoundError)
+        self.assertEqual(e.errno, errno.ENOENT)
+        self.assertEqual(e.strerror, os.strerror(errno.ENOENT))
+        self.assertEqual(e.args, (errno.ENOENT, os.strerror(errno.ENOENT)))
+        self.assertEqual(e.filename, name)
+        self.assertIsNone(e.filename2)
+        self.assertEqual(str(e), "[Errno %d] %s: %r"
+                         % (errno.ENOENT, os.strerror(errno.ENOENT), name))
+        self.assertIsNotNone(e.__traceback__)
+
+    def test_oserror_from_errno_pickle(self):
+        _, e = self._missing_oserror()
+        for proto in range(pickle.HIGHEST_PROTOCOL + 1):
+            e2 = pickle.loads(pickle.dumps(e, proto))
+            self.assertIs(type(e2), FileNotFoundError)
+            self.assertEqual(e2.args, e.args)
+            self.assertEqual(e2.filename, e.filename)
+
+    def test_oserror_from_errno_setters(self):
+        _, e = self._missing_oserror()
+        e.strerror = 'gone'
+        self.assertEqual(e.strerror, 'gone')
+        self.assertEqual(e.args, (errno.ENOENT, os.strerror(errno.ENOENT)))
+        _, e = self._missing_oserror()
+        e.errno = 99
+        self.assertEqual(e.errno, 99)
+        self.assertEqual(e.strerror, os.strerror(errno.ENOENT))
+        _, e = self._missing_oserror()
+        del e.strerror
+        self.assertIsNone(e.strerror)
+
+    def test_oserror_from_errno_two_filenames(self):
+        src = TESTFN + '-missing'
+        try:
+            os.rename(src, src + '2')
+        except OSError as e:
+            self.assertIs(type(e), FileNotFoundError)
+            self.assertEqual(e.filename, src)
+            self.assertEqual(e.filename2, src + '2')
+            self.assertIn(repr(src + '2'), str(e))
+        else:
+            self.fail('no OSError')
+
 
 
 if __name__ == '__main__':

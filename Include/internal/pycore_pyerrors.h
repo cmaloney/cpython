@@ -82,10 +82,11 @@ extern void _PyErr_FiniTypes(PyInterpreterState *);
    - Some exceptions make their args only when read (see
      _PyException_EnsureArgs()).
 
-   Every API that hands an exception out first fills it in, and so does
-   everything that gives Python code a reference to it ("except E as e",
-   sys.exception(), __exit__ of a with statement, except*, monitoring), so
-   that a reference that reaches another thread sees all of it. */
+   Every API that hands an exception to C code first fills it in.
+   Everything that gives Python code a reference to it ("except E as e",
+   sys.exception(), __exit__ of a with statement, except*, monitoring)
+   first makes its owed traceback entry, which only the raising thread
+   can do. */
 
 // Exported for the copy of the interpreter in _testinternalcapi.
 PyAPI_FUNC(void) _PyErr_OweTraceback(PyThreadState *tstate,
@@ -95,14 +96,25 @@ PyAPI_FUNC(void) _PyErr_SettleTraceback(PyThreadState *tstate);
 // exc no longer needs its owed traceback entry, if any (freed, or given
 // another traceback).
 extern void _PyErr_DropOwedTraceback(PyObject *exc);
-// Fill in exc before handing it to other code. Never fails.
+// Fill in exc before handing it to C code, which may read its fields
+// directly. Never fails.
 PyAPI_FUNC(void) _PyErr_FillIn(PyThreadState *tstate, PyObject *exc);
+// Make the traceback entry exc is owed, if any, before Python code gets a
+// reference to exc (which may reach another thread). Lazy args are made by
+// whoever reads them first.
+PyAPI_FUNC(void) _PyErr_SettleTracebackOf(PyThreadState *tstate, PyObject *exc);
 // Make the args of exc if not made yet. -1 with an exception set on error.
 extern int _PyException_EnsureArgs(PyObject *exc);
 // Set AttributeError "'<type>' object has no attribute '<name>'", with its
 // name and obj attributes, making its message only when needed.
 extern void _PyErr_SetNoAttribute(PyThreadState *tstate, PyObject *obj,
                                   PyObject *name);
+// Set the OSError subclass for errno code (not 0), as
+// PyErr_SetFromErrnoWithFilenameObjects(PyExc_OSError, ...) would, making
+// its strerror and args only when needed. Not on Windows.
+extern void _PyErr_SetOSErrorFromErrno(PyThreadState *tstate, int code,
+                                       PyObject *filename,
+                                       PyObject *filename2);
 
 
 /* other API */

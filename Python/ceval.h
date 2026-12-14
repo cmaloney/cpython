@@ -399,7 +399,7 @@ monitor_handled(PyThreadState *tstate,
     if (no_tools_for_local_event(tstate, frame, PY_MONITORING_EVENT_EXCEPTION_HANDLED)) {
         return 0;
     }
-    _PyErr_FillIn(tstate, exc);  // the tool gets the exception
+    _PyErr_SettleTracebackOf(tstate, exc);  // the tool gets the exception
     return _Py_call_instrumentation_arg(tstate, PY_MONITORING_EVENT_EXCEPTION_HANDLED, frame, instr, exc);
 }
 

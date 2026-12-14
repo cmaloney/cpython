@@ -590,6 +590,14 @@ _PyErr_DropOwedTraceback(PyObject *exc)
 }
 
 void
+_PyErr_SettleTracebackOf(PyThreadState *tstate, PyObject *exc)
+{
+    if (exc != NULL && ((_PyThreadStateImpl *)tstate)->owed_tb_exc == exc) {
+        _PyErr_SettleTraceback(tstate);
+    }
+}
+
+void
 _PyErr_FillIn(PyThreadState *tstate, PyObject *exc)
 {
     if (exc == NULL || exc == Py_None) {
@@ -930,6 +938,11 @@ PyErr_SetFromErrnoWithFilenameObjects(PyObject *exc, PyObject *filenameObject, P
 #endif
 
 #ifndef MS_WINDOWS
+    if (i != 0 && exc == PyExc_OSError) {
+        // strerror and args are made only when needed.
+        _PyErr_SetOSErrorFromErrno(tstate, i, filenameObject, filenameObject2);
+        return NULL;
+    }
     if (i != 0) {
         message = _Py_strerror(i);
     }

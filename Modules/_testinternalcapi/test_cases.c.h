@@ -5171,7 +5171,7 @@
             if (res && _PyEval_ExceptClauseBindsName(frame->instr_ptr)) {
                 assert(stack_pointer == _PyFrame_GetStackPointer(frame));
                 _PyFrame_StackPointerValidate(frame);
-                _PyErr_FillIn(tstate, left_o);
+                _PyErr_SettleTracebackOf(tstate, left_o);
                 _PyFrame_StackPointerInvalidate(frame);
             }
             b = res ? PyStackRef_True : PyStackRef_False;
@@ -13539,7 +13539,7 @@
             PyObject *exit_func_o = PyStackRef_AsPyObjectBorrow(exit_func);
             _PyFrame_SetStackPointer(frame, stack_pointer);
             _PyFrame_StackPointerValidate(frame);
-            _PyErr_FillIn(tstate, val_o);
+            _PyErr_SettleTracebackOf(tstate, val_o);
             _PyFrame_StackPointerInvalidate(frame);
             assert(val_o && PyExceptionInstance_Check(val_o));
             exc = PyExceptionInstance_Class(val_o);
