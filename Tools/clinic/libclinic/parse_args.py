@@ -114,7 +114,7 @@ PARSER_PROTOTYPE_VARARGS: Final[str] = libclinic.normalize_snippet("""
     {c_basename}({self_type}{self_name}, PyObject *args)
 """)
 PARSER_PROTOTYPE_FASTCALL: Final[str] = libclinic.normalize_snippet("""
-    static PyObject *
+    static {return_type}
     {c_basename}({self_type}{self_name}, PyObject *const *args, Py_ssize_t nargs)
 """)
 PARSER_PROTOTYPE_FASTCALL_KEYWORDS: Final[str] = libclinic.normalize_snippet("""
@@ -126,6 +126,19 @@ PARSER_PROTOTYPE_VECTORCALL: Final[str] = libclinic.normalize_snippet("""
     {vc_basename}(PyObject *type, PyObject *const *args,
         size_t nargsf, PyObject *kwnames)
 """)
+# How the dispatch to the @overload definitions finds the positional
+# arguments with each prototype, and tells that there are no keyword arguments.
+OVERLOAD_DISPATCH_ARGS: Final[dict[str, tuple[str, str, str | None]]] = {
+    PARSER_PROTOTYPE_KEYWORD: ('_PyTuple_CAST(args)->ob_item',
+                               'PyTuple_GET_SIZE(args)',
+                               '(!kwargs || !PyDict_GET_SIZE(kwargs))'),
+    PARSER_PROTOTYPE_KEYWORD_HELPER: ('args', 'nargs', '!nkw'),
+    PARSER_PROTOTYPE_VARARGS: ('_PyTuple_CAST(args)->ob_item',
+                               'PyTuple_GET_SIZE(args)', None),
+    PARSER_PROTOTYPE_FASTCALL: ('args', 'nargs', None),
+    PARSER_PROTOTYPE_FASTCALL_KEYWORDS: (
+        'args', 'nargs', '(!kwnames || !PyTuple_GET_SIZE(kwnames))'),
+}
 PARSER_PROTOTYPE_DEF_CLASS: Final[str] = libclinic.normalize_snippet("""
     static PyObject *
     {c_basename}({self_type}{self_name}, PyTypeObject *{defining_class_name}, PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames)
@@ -391,7 +404,8 @@ class ParseArgsCodeGen:
                 and not self.converters[0].is_optional()
                 and not self.varpos
                 and not self.requires_defining_class
-                and not self.is_new_or_init())
+                and not self.is_new_or_init()
+                and not self.func.overloads)
 
     def use_simple_return(self) -> bool:
         if self.func.critical_section:
@@ -466,7 +480,15 @@ class ParseArgsCodeGen:
                 {initializers}
         """) + "\n"
         finale = PARSER_FINALE_SKELETON
-        for field in preamble, *fields, finale:
+        dispatch: list[str] = []
+        if self.func.overloads:
+            if self.parser_prototype not in OVERLOAD_DISPATCH_ARGS:
+                fail(f"{self.func.full_name!r} cannot have @overload "
+                     f"definitions with its calling convention",
+                     line_number=self.func.line_number)
+            args, nargs, no_kwargs = OVERLOAD_DISPATCH_ARGS[self.parser_prototype]
+            dispatch = self.overload_dispatch(args, nargs, no_kwargs)
+        for field in preamble, *dispatch, *fields, finale:
             lines.append(field)
         code = libclinic.linear_format(
             "\n".join(lines),
@@ -605,6 +627,56 @@ class ParseArgsCodeGen:
 
             parser_code = libclinic.normalize_snippet(parsearg, indent=4)
             self.parser_body(parser_code)
+
+    def overload_dispatch(self, args: str, nargs: str, no_kwargs: str | None,
+                          *, vectorcall: bool = False) -> list[str]:
+        """Pass a call which an @overload matches to its parser.
+
+        The overloads are tried in order, before the parameters of the
+        primary definition are parsed.
+        """
+        code: list[str] = []
+        for o in self.func.overloads:
+            min_args, max_args, guards = o.overload_shape()
+            if min_args == max_args:
+                checks = [f"{nargs} == {min_args}"]
+            else:
+                checks = [f"{nargs} <= {max_args}"]
+                if min_args:
+                    checks.insert(0, f"{nargs} >= {min_args}")
+            if no_kwargs:
+                checks.append(no_kwargs)
+            checks += [f"{guard}({args}[{i}])" for i, guard in guards.items()]
+            condition = " && ".join(checks)
+            if vectorcall:
+                code.append(self._vectorcall_guarded_delegate(
+                    condition, '', callee=o.c_basename))
+            else:
+                code.append(libclinic.normalize_snippet(f"""
+                    if ({condition}) {{{{
+                        return {o.c_basename}({{self_name}}, {args}, {nargs});
+                    }}}}
+                    """, indent=4))
+        return code
+
+    def parse_overload(self) -> None:
+        """Generate the parser of an @overload.
+
+        The dispatch of the primary definition calls it with the positional
+        arguments of a call which it matches.
+        """
+        self.fastcall = True
+        _, argname_fmt = self.select_positional_convention()
+        pos_code = self._parse_positional_args(
+            argname_fmt=argname_fmt, nargs='nargs', limited_capi=False,
+            fastcall=True)
+        # Converter support was validated when @overload was parsed.
+        assert pos_code is not None
+        self.docstring_prototype = self.docstring_definition = ''
+        self.methoddef_define = ''
+        if self.func.kind is METHOD_INIT:
+            self.return_value_declaration = "int {parser_retval} = -1;"
+        self.parser_body(*pos_code)
 
     def option_group_subsets(self) -> dict[int, ParamTuple]:
         # positional only, grouped, optional arguments!
@@ -1605,7 +1677,10 @@ class ParseArgsCodeGen:
             /* Make sure the type object is immutable: the generated
              * vectorcall doesn't deal e.g. with users reassigning __init__. */
             assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
-            """, indent=4)]
+            """, indent=4),
+            *self.overload_dispatch(
+                'args', 'nargs', '(!kwnames || !PyTuple_GET_SIZE(kwnames))',
+                vectorcall=True)]
 
     def _vectorcall_positional(self, *,
                                arity_checked: bool = False) -> list[str]:
@@ -1668,7 +1743,8 @@ class ParseArgsCodeGen:
         parser_code.extend(self._vectorcall_positional())
         self.vectorcall_body(*parser_code)
 
-    def _vectorcall_guarded_delegate(self, condition: str, nkw: str) -> str:
+    def _vectorcall_guarded_delegate(self, condition: str, nkw: str,
+                                     callee: str = '') -> str:
         """Emit `if (condition) { <delegate to helper> }`."""
         return libclinic.linear_format(
             libclinic.normalize_snippet(f"""
@@ -1676,12 +1752,13 @@ class ParseArgsCodeGen:
                 {{delegate}}
                 }}}}
                 """, indent=4),
-            delegate=self._vectorcall_delegate_to_helper(nkw))
+            delegate=self._vectorcall_delegate_to_helper(nkw, callee))
 
-    def _vectorcall_delegate_to_helper(self, nkw: str) -> str:
+    def _vectorcall_delegate_to_helper(self, nkw: str, callee: str = '') -> str:
         """Hand off to the {c_basename}_helper helper and return.
 
         nkw: Number of keyword arguments.
+        callee: The parser of an @overload to call instead of the helper.
         """
         if self.func.kind is METHOD_INIT:
             receiver = "self"
@@ -1704,11 +1781,15 @@ class ParseArgsCodeGen:
             receiver = "_PyType_CAST(type)"
             bind_result = "return "
             prologue = epilogue = ""
-        helper_call = libclinic.normalize_snippet(f"""
-            {bind_result}{{c_basename}}_helper({receiver}, args, nargs,
-                {nkw},
-                NULL, kwnames);
-        """, indent=4)
+        if callee:
+            helper_call = libclinic.normalize_snippet(
+                f"{bind_result}{callee}({receiver}, args, nargs);", indent=4)
+        else:
+            helper_call = libclinic.normalize_snippet(f"""
+                {bind_result}{{c_basename}}_helper({receiver}, args, nargs,
+                    {nkw},
+                    NULL, kwnames);
+            """, indent=4)
         parts = [prologue, helper_call, epilogue]
         return "\n".join(part for part in parts if part)
 
@@ -1793,11 +1874,17 @@ class ParseArgsCodeGen:
         # previous call to parser_body. this is used for an awful hack.
         self.parser_body_fields: tuple[str, ...] = ()
 
+        if (self.func.overload or self.func.overloads) and self.limited_capi:
+            fail("@overload is not supported with the limited C API",
+                 line_number=self.func.line_number)
         if self.func.kind is SLOT:
             self.parse_slot()
         elif self.func.kind in ACCESSORS:
             self.parse_accessor()
-        elif not self.parameters and not self.varpos and not self.var_keyword:
+        elif self.func.overload:
+            self.parse_overload()
+        elif (not self.parameters and not self.varpos and not self.var_keyword
+              and not self.func.overloads):
             self.parse_no_args()
         elif self.use_meth_o():
             self.parse_one_arg()
@@ -1817,7 +1904,7 @@ class ParseArgsCodeGen:
             fail("always_reject_kwargs is incompatible with keyword parameters")
 
         self.copy_includes()
-        if self.is_new_or_init():
+        if self.is_new_or_init() and not self.func.overload:
             self.handle_new_or_init()
         self.process_methoddef(clang)
         self.finalize(clang)

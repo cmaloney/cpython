@@ -5643,6 +5643,255 @@ Test_setter_first_with_docstr_get_impl(TestObj *self)
 /*[clinic end generated code: output=e93e3e68b0473d74 input=10af4e43b3cb34dc]*/
 
 /*[clinic input]
+@overload
+@classmethod
+Test.__new__ as Test_new_from_str
+    s: object(guard='PyUnicode_Check')
+    /
+[clinic start generated code]*/
+
+static PyObject *
+Test_new_from_str_impl(PyTypeObject *type, PyObject *s);
+
+static PyObject *
+Test_new_from_str(PyTypeObject *type, PyObject *const *args, Py_ssize_t nargs)
+{
+    PyObject *return_value = NULL;
+    PyObject *s;
+
+    s = args[0];
+    return_value = Test_new_from_str_impl(type, s);
+
+    return return_value;
+}
+
+static PyObject *
+Test_new_from_str_impl(PyTypeObject *type, PyObject *s)
+/*[clinic end generated code: output=4d2b368fd2993908 input=23dc84f5059d62fd]*/
+
+/*[clinic input]
+@overload
+@classmethod
+Test.__new__ as Test_new_from_pair
+    a: object
+    b: int = 0
+    /
+[clinic start generated code]*/
+
+static PyObject *
+Test_new_from_pair_impl(PyTypeObject *type, PyObject *a, int b);
+
+static PyObject *
+Test_new_from_pair(PyTypeObject *type, PyObject *const *args, Py_ssize_t nargs)
+{
+    PyObject *return_value = NULL;
+    PyObject *a;
+    int b = 0;
+
+    a = args[0];
+    if (nargs < 2) {
+        goto skip_optional;
+    }
+    b = PyLong_AsInt(args[1]);
+    if (b == -1 && PyErr_Occurred()) {
+        goto exit;
+    }
+skip_optional:
+    return_value = Test_new_from_pair_impl(type, a, b);
+
+exit:
+    return return_value;
+}
+
+static PyObject *
+Test_new_from_pair_impl(PyTypeObject *type, PyObject *a, int b)
+/*[clinic end generated code: output=6a329cf090120cbe input=dfdd17968165e619]*/
+
+/*[clinic input]
+@vectorcall
+@classmethod
+Test.__new__ as Test_new_overloaded
+    *
+    key: object = None
+
+New method which tries its overloads first.
+[clinic start generated code]*/
+
+PyDoc_STRVAR(Test_new_overloaded__doc__,
+"Test(*, key=None)\n"
+"--\n"
+"\n"
+"New method which tries its overloads first.");
+
+static PyObject *
+Test_new_overloaded_impl(PyTypeObject *type, PyObject *key);
+
+static PyObject *
+Test_new_overloaded_helper(PyTypeObject *type, PyObject *const *args,
+    Py_ssize_t nargs, Py_ssize_t nkw, PyObject *kwargs, PyObject *kwnames)
+{
+    PyObject *return_value = NULL;
+    #if defined(Py_BUILD_CORE) && !defined(Py_BUILD_CORE_MODULE)
+
+    #define NUM_KEYWORDS 1
+    static struct {
+        PyGC_Head _this_is_not_used;
+        PyObject_VAR_HEAD
+        Py_hash_t ob_hash;
+        PyObject *ob_item[NUM_KEYWORDS];
+    } _kwtuple = {
+        .ob_base = PyVarObject_HEAD_INIT(&PyTuple_Type, NUM_KEYWORDS)
+        .ob_hash = -1,
+        .ob_item = { &_Py_ID(key), },
+    };
+    #undef NUM_KEYWORDS
+    #define KWTUPLE (&_kwtuple.ob_base.ob_base)
+
+    #else  // !Py_BUILD_CORE
+    #  define KWTUPLE NULL
+    #endif  // !Py_BUILD_CORE
+
+    static const char * const _keywords[] = {"key", NULL};
+    static _PyArg_Parser _parser = {
+        .keywords = _keywords,
+        .fname = "Test",
+        .kwtuple = KWTUPLE,
+    };
+    #undef KWTUPLE
+    PyObject *argsbuf[1];
+    PyObject * const *fastargs;
+    Py_ssize_t noptargs = nargs + nkw - 0;
+    PyObject *key = Py_None;
+
+    if (nargs == 1 && !nkw && PyUnicode_Check(args[0])) {
+        return Test_new_from_str(type, args, nargs);
+    }
+    if (nargs >= 1 && nargs <= 2 && !nkw) {
+        return Test_new_from_pair(type, args, nargs);
+    }
+    fastargs = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
+            /*minpos*/ 0, /*maxpos*/ 0, /*minkw*/ 0, /*varpos*/ 0, argsbuf);
+    if (!fastargs) {
+        goto exit;
+    }
+    if (!noptargs) {
+        goto skip_optional_kwonly;
+    }
+    key = fastargs[0];
+skip_optional_kwonly:
+    return_value = Test_new_overloaded_impl(type, key);
+
+exit:
+    return return_value;
+}
+
+static PyObject *
+Test_new_overloaded(PyTypeObject *type, PyObject *args, PyObject *kwargs)
+{
+    return Test_new_overloaded_helper(type, _PyTuple_CAST(args)->ob_item,
+        PyTuple_GET_SIZE(args),
+        kwargs ? PyDict_GET_SIZE(kwargs) : 0,
+        kwargs, NULL);
+}
+
+static PyObject *
+Test_new_overloaded_vectorcall(PyObject *type, PyObject *const *args,
+    size_t nargsf, PyObject *kwnames)
+{
+    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
+
+    assert(_PyType_CAST(type)->tp_new == Test_new_overloaded);
+    /* Make sure the type object is immutable: the generated
+     * vectorcall doesn't deal e.g. with users reassigning __init__. */
+    assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
+    if (nargs == 1 && (!kwnames || !PyTuple_GET_SIZE(kwnames)) && PyUnicode_Check(args[0])) {
+        return Test_new_from_str(_PyType_CAST(type), args, nargs);
+    }
+    if (nargs >= 1 && nargs <= 2 && (!kwnames || !PyTuple_GET_SIZE(kwnames))) {
+        return Test_new_from_pair(_PyType_CAST(type), args, nargs);
+    }
+    return Test_new_overloaded_helper(_PyType_CAST(type), args, nargs,
+        kwnames ? PyTuple_GET_SIZE(kwnames) : 0,
+        NULL, kwnames);
+}
+
+static PyObject *
+Test_new_overloaded_impl(PyTypeObject *type, PyObject *key)
+/*[clinic end generated code: output=beed59827ad04e0f input=0300d844a5016de9]*/
+
+/*[clinic input]
+@overload
+test_overload as test_overload_one
+    a: object
+    /
+[clinic start generated code]*/
+
+static PyObject *
+test_overload_one_impl(PyObject *module, PyObject *a);
+
+static PyObject *
+test_overload_one(PyObject *module, PyObject *const *args, Py_ssize_t nargs)
+{
+    PyObject *return_value = NULL;
+    PyObject *a;
+
+    a = args[0];
+    return_value = test_overload_one_impl(module, a);
+
+    return return_value;
+}
+
+static PyObject *
+test_overload_one_impl(PyObject *module, PyObject *a)
+/*[clinic end generated code: output=855eca6c77aa3be6 input=d8be120277181a5c]*/
+
+/*[clinic input]
+test_overload
+    a: object
+    b: object
+    /
+
+Function which tries its overload first.
+[clinic start generated code]*/
+
+PyDoc_STRVAR(test_overload__doc__,
+"test_overload($module, a, b, /)\n"
+"--\n"
+"\n"
+"Function which tries its overload first.");
+
+#define TEST_OVERLOAD_METHODDEF    \
+    {"test_overload", _PyCFunction_CAST(test_overload), METH_FASTCALL, test_overload__doc__},
+
+static PyObject *
+test_overload_impl(PyObject *module, PyObject *a, PyObject *b);
+
+static PyObject *
+test_overload(PyObject *module, PyObject *const *args, Py_ssize_t nargs)
+{
+    PyObject *return_value = NULL;
+    PyObject *a;
+    PyObject *b;
+
+    if (nargs == 1) {
+        return test_overload_one(module, args, nargs);
+    }
+    if (!_PyArg_CheckPositional("test_overload", nargs, 2, 2)) {
+        goto exit;
+    }
+    a = args[0];
+    b = args[1];
+    return_value = test_overload_impl(module, a, b);
+
+exit:
+    return return_value;
+}
+
+static PyObject *
+test_overload_impl(PyObject *module, PyObject *a, PyObject *b)
+/*[clinic end generated code: output=826a245ae0da29b3 input=0e323bff9b9362ec]*/
+
+/*[clinic input]
 dump buffer
 [clinic start generated code]*/
 #define TEST_SETTABLE_GETSETDEF {"settable", (getter)NULL, (setter)Test_settable_set, NULL},

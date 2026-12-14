@@ -730,6 +730,35 @@ class ClinicWholeFileTest(TestCase):
         self.assertEqual(funcs[1].name, "foo")
         self.assertEqual(funcs[1].c_basename, "foo1")
 
+    def test_overload_without_primary(self):
+        block = """
+            /*[clinic input]
+            @overload
+            foo as foo_one
+                a: object
+            [clinic start generated code]*/
+        """
+        err = "@overload of 'foo' is not followed by its primary definition"
+        self.expect_failure(block, err)
+
+    def test_overload_unreachable(self):
+        block = """
+            /*[clinic input]
+            @overload
+            foo as foo_one
+                a: object
+                b: object = None
+            [clinic start generated code]*/
+
+            /*[clinic input]
+            @overload
+            foo as foo_two
+                a: object(guard='PyUnicode_Check')
+            [clinic start generated code]*/
+        """
+        err = "@overload 'foo_two' is unreachable: 'foo_one' matches all its calls"
+        self.expect_failure(block, err, lineno=12)
+
     def test_cloned_with_illegal_c_basename(self):
         block = """
             /*[clinic input]
@@ -3602,6 +3631,52 @@ class ClinicParserTest(TestCase):
                 / [from 3.14]
         """
         self.expect_failure(block, err, lineno=5)
+
+    def test_overload_keyword_only(self):
+        err = "An @overload only takes positional arguments; 'b' is not one"
+        block = """
+            module m
+            @overload
+            m.foo as foo_one
+                a: object
+                *
+                b: object
+        """
+        self.expect_failure(block, err, lineno=5)
+
+    def test_overload_docstring(self):
+        err = "An @overload cannot have a docstring"
+        block = """
+            module m
+            @overload
+            m.foo as foo_one
+                a: object
+
+            Docstring.
+        """
+        self.expect_failure(block, err, lineno=5)
+
+    def test_overload_vectorcall(self):
+        err = ("@vectorcall and @text_signature belong to the primary "
+               "definition, not to an @overload")
+        block = """
+            module m
+            class Foo "FooObject *" "Foo_Type"
+            @overload
+            @vectorcall
+            Foo.__init__ as foo_init_one
+                a: object
+        """
+        self.expect_failure(block, err, lineno=5)
+
+    def test_guard_without_overload(self):
+        err = "guard= can only be used in an @overload"
+        block = """
+            module m
+            m.foo
+                a: object(guard='PyUnicode_Check')
+        """
+        self.expect_failure(block, err, lineno=2)
 
     def test_unused_param(self):
         block = self.parse("""

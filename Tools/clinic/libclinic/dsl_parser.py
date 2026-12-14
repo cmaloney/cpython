@@ -305,6 +305,7 @@ class DSLParser:
         self.target_critical_section = []
         self.disable_fastcall = False
         self.vectorcall: bool = False
+        self.overload = False
         self.slot = None
         self.permit_long_summary = False
         self.permit_long_docstring_body = False
@@ -486,6 +487,11 @@ class DSLParser:
         if self.vectorcall:
             fail("Called @vectorcall twice!")
         self.vectorcall = True
+
+    def at_overload(self) -> None:
+        if self.overload:
+            fail("Called @overload twice!")
+        self.overload = True
 
     def at_coexist(self) -> None:
         if self.coexist:
@@ -760,6 +766,8 @@ class DSLParser:
             if libclinic.is_legal_py_identifier(existing):
                 if self.forced_text_signature:
                     fail("Cannot use @text_signature when cloning a function")
+                if self.overload:
+                    fail("Cannot use @overload when cloning a function")
                 # we're cloning!
                 names = self.parse_function_names(before)
                 return self.parse_cloned_function(names, existing)
@@ -788,6 +796,7 @@ class DSLParser:
             forced_text_signature=self.forced_text_signature,
             line_number=self.line_number,
             vectorcall=self.vectorcall,
+            overload=self.overload,
             slot=self.slot,
         )
         self.add_function(func)
@@ -1517,6 +1526,12 @@ class DSLParser:
             return f.docstring
         if f.kind in {METHOD_INIT, METHOD_NEW} | ACCESSORS and not f.docstring:
             return f.docstring
+        if f.overload:
+            # The primary definition documents all call shapes.
+            if f.docstring:
+                fail("An @overload cannot have a docstring",
+                     line_number=f.docstring_line_number)
+            return f.docstring
 
         # Enforce the summary line!
         # The first line of a docstring should be a summary of the function.
@@ -1637,14 +1652,18 @@ class DSLParser:
 
     def check_vectorcall_parameters(self, lineno: int) -> None:
         assert self.function is not None
-        if not self.function.vectorcall:
+        if self.function.overload:
+            what = "@overload"
+        elif self.function.vectorcall:
+            what = "@vectorcall"
+        else:
             return
         for i, p in enumerate(self.function.parameters.values()):
             if p.group:
-                fail("@vectorcall does not support optional groups",
+                fail(f"{what} does not support optional groups",
                      line_number=lineno)
             if p.deprecated_positional or p.deprecated_keyword:
-                fail("@vectorcall does not support deprecated parameters",
+                fail(f"{what} does not support deprecated parameters",
                      line_number=lineno)
             if p.is_vararg() or p.is_var_keyword():
                 continue
@@ -1655,9 +1674,50 @@ class DSLParser:
                                               p.get_displayname(i),
                                               limited_capi=False)
             if parse_arg is None:
-                fail("@vectorcall requires all converters to support "
+                fail(f"{what} requires all converters to support "
                      f"parse_arg(); parameter {p.name!r} does not",
                      line_number=lineno)
+
+    def check_overload(self, func: Function, lineno: int) -> None:
+        """Queue an @overload for its primary definition, or hand the
+        queue to the primary definition."""
+        min_args, max_args, guards = func.overload_shape()
+        if not func.overload:
+            if guards:
+                fail("guard= can only be used in an @overload",
+                     line_number=lineno)
+            func.overloads = self.clinic.overloads.pop(func.full_name, [])
+            for o in func.overloads:
+                if o.kind is not func.kind:
+                    fail(f"@overload {o.c_basename!r} and its primary "
+                         f"definition must be the same kind of function",
+                         line_number=lineno)
+            return
+        if func.kind is SLOT or func.kind in ACCESSORS:
+            fail("@overload cannot be used with slots and accessors",
+                 line_number=lineno)
+        if func.vectorcall or func.forced_text_signature:
+            fail("@vectorcall and @text_signature belong to the primary "
+                 "definition, not to an @overload", line_number=lineno)
+        for i, p in enumerate(list(func.parameters.values())[1:]):
+            # The dispatch only sees the positional arguments.
+            if (p.is_keyword_only() or p.is_variable_length()
+                    or isinstance(p.converter, defining_class_converter)):
+                fail(f"An @overload only takes positional arguments; "
+                     f"{p.name!r} is not one", line_number=lineno)
+            if i in guards and p.is_optional():
+                fail(f"guard= requires a parameter without default; "
+                     f"{p.name!r} has one", line_number=lineno)
+        # The first matching overload wins: reject one that can't match.
+        pending = self.clinic.overloads.setdefault(func.full_name, [])
+        for other in pending:
+            other_min, other_max, other_guards = other.overload_shape()
+            if (other_min <= min_args and max_args <= other_max
+                    and other_guards.items() <= guards.items()):
+                fail(f"@overload {func.c_basename!r} is unreachable: "
+                     f"{other.c_basename!r} matches all its calls",
+                     line_number=lineno)
+        pending.append(func)
 
     def check_slot_parameters(self, func: Function) -> None:
         """Check that the parameters of a slot method fit a C signature."""
@@ -1706,6 +1766,7 @@ class DSLParser:
 
         self.check_remaining_star(lineno)
         self.check_vectorcall_parameters(lineno)
+        self.check_overload(func, lineno)
         try:
             self.function.docstring = self.format_docstring()
         except ClinicError as exc:

@@ -730,13 +730,17 @@ class object_converter(CConverter):
     type = 'PyObject *'
     format_unit = 'O'
     c_ignored_default = 'NULL'
+    # An @overload is only tried if guard(arg) is true.
+    guard: str | None = None
 
     def converter_init(
             self, *,
             converter: str | None = None,
             type: str | None = None,
-            subclass_of: str | None = None
+            subclass_of: str | None = None,
+            guard: str | None = None
     ) -> None:
+        self.guard = guard
         if converter:
             if subclass_of:
                 fail("object: Cannot pass in both 'converter' and 'subclass_of'")

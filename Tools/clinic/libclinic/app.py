@@ -105,6 +105,8 @@ impl_definition block
         self.functions: list[Function] = []
         # The attributes implemented by accessors, in the order of definition.
         self.properties: list[Property] = []
+        # @overload definitions waiting for their primary definition.
+        self.overloads: dict[str, list[Function]] = {}
         self.codegen = CodeGen(self.limited_capi)
 
         self.line_prefix = self.line_suffix = ''
@@ -198,6 +200,10 @@ impl_definition block
                 parser = self.parsers[dsl_name]
                 parser.parse(block)
             printer.print_block(block)
+
+        for name in self.overloads:
+            fail(f"@overload of {name!r} is not followed by its primary "
+                 f"definition")
 
         # The entry of an attribute is composed of all its accessors, so it
         # is rendered when the whole file is parsed.

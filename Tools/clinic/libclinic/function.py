@@ -160,6 +160,11 @@ class Function:
     # Line on which the docstring starts (`None` if there is no docstring).
     docstring_line_number: int | None = None
     vectorcall: bool = False
+    # An extra call shape of the primary definition with the same name.
+    overload: bool = False
+    # The @overload definitions which the primary definition tries, in order,
+    # before parsing its own parameters.
+    overloads: list[Function] = dc.field(default_factory=list)
     # The type slot which the function implements (kind is SLOT).
     slot: SlotSpec | None = None
 
@@ -203,6 +208,14 @@ class Function:
                 name = name.removesuffix(suffix)
                 break
         return f'{name}_vectorcall'
+
+    def overload_shape(self) -> tuple[int, int, dict[int, str]]:
+        """Return the numbers of positional arguments which an @overload
+        takes, and the guards of the arguments, by index."""
+        params = list(self.parameters.values())[1:]
+        guards = {i: guard for i, p in enumerate(params)
+                  if (guard := getattr(p.converter, 'guard', None))}
+        return count_required(params), len(params), guards
 
     @functools.cached_property
     def fulldisplayname(self) -> str:
