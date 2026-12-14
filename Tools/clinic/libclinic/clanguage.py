@@ -456,6 +456,7 @@ class CLanguage(Language):
         template_dict['return_conversion'] = libclinic.format_escape("".join(data.return_conversion).rstrip())
         template_dict['post_parsing'] = libclinic.format_escape("".join(data.post_parsing).rstrip())
         template_dict['cleanup'] = libclinic.format_escape("".join(data.cleanup))
+        template_dict['vectorcall_cleanup'] = libclinic.format_escape("".join(data.vectorcall_cleanup))
 
         template_dict['return_value'] = data.return_value
         template_dict['parser_retval'] = data.parser_retval
@@ -478,6 +479,7 @@ class CLanguage(Language):
                 modifications=template_dict['modifications'],
                 post_parsing=template_dict['post_parsing'],
                 cleanup=template_dict['cleanup'],
+                vectorcall_cleanup=template_dict['vectorcall_cleanup'],
                 lock=template_dict['lock'],
                 unlock=template_dict['unlock'],
                 )

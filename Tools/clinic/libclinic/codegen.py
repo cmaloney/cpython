@@ -69,6 +69,7 @@ class CRenderData:
 
         # The C statements required to clean up after the impl call.
         self.cleanup: list[str] = []
+        self.vectorcall_cleanup: list[str] = []
 
         # The C statements to generate critical sections (per-object locking).
         self.lock: list[str] = []

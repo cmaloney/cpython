@@ -1343,13 +1343,19 @@ class varpos_tuple_converter(VarPosCConverter):
     @property
     def borrowed(self) -> bool:
         f = self.function
-        return (not f.fastcall and not f.vectorcall
-                # skip self, next is this converter
-                and list(f.parameters.values())[1].is_vararg())
+        params = list(f.parameters.values())[1:]  # skip self
+        # A vectorcall with other parameters shares a helper that slices.
+        if f.vectorcall:
+            return len(params) == 1
+        return not f.fastcall and params[0].is_vararg()
 
     def cleanup(self) -> str:
         if self.borrowed:
             return ''
+        return f"""Py_XDECREF({self.parser_name});\n"""
+
+    def vectorcall_cleanup(self) -> str:
+        # The vectorcall builds the tuple.
         return f"""Py_XDECREF({self.parser_name});\n"""
 
     def parse_vararg(self, *, pos_only: int, min_pos: int, max_pos: int,
@@ -1444,10 +1450,8 @@ class var_keyword_dict_converter(VarKeywordCConverter):
     type = 'PyObject *'
     c_init_default = 'NULL'
 
-    def cleanup(self) -> str:
-        # Only the vectorcall builds a dict.
-        if not self.function.vectorcall:
-            return ''
+    def vectorcall_cleanup(self) -> str:
+        # Only the vectorcall builds a dict; tp_new borrows kwargs.
         return f'Py_XDECREF({self.parser_name});\n'
 
     def parse_var_keyword(self, *, stackargs: bool) -> str:
@@ -1462,6 +1466,4 @@ class var_keyword_dict_converter(VarKeywordCConverter):
                     }}}}
                 }}}}
                 """
-        if not self.function.vectorcall:
-            return f"{param_name} = kwargs;\n"
-        return f"{param_name} = Py_XNewRef(kwargs);\n"
+        return f"{param_name} = kwargs;\n"

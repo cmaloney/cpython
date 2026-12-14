@@ -366,6 +366,8 @@ class CConverter(metaclass=CConverterAutoRegister):
         cleanup = self.cleanup()
         if cleanup:
             data.cleanup.append('/* Cleanup for ' + name + ' */\n' + cleanup.rstrip() + "\n")
+        if self.function.vectorcall and (cleanup := self.vectorcall_cleanup()):
+            data.vectorcall_cleanup.append('/* Cleanup for ' + name + ' */\n' + cleanup.rstrip() + "\n")
 
     def render(self, parameter: Parameter, data: CRenderData) -> None:
         """
@@ -479,6 +481,10 @@ class CConverter(metaclass=CConverterAutoRegister):
         If no cleanup is necessary, returns an empty string.
         """
         return ""
+
+    def vectorcall_cleanup(self) -> str:
+        """Like cleanup(), but for the @vectorcall entry point."""
+        return self.cleanup()
 
     def pre_render(self) -> None:
         """
