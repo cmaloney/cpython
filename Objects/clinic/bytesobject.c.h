@@ -1320,6 +1320,60 @@ exit:
 }
 
 static PyObject *
+bytes_new_encoded_impl(PyTypeObject *type, PyObject *x, const char *encoding,
+                       const char *errors);
+
+static PyObject *
+bytes_new_encoded(PyTypeObject *type, PyObject *const *args, Py_ssize_t nargs)
+{
+    PyObject *return_value = NULL;
+    PyObject *x;
+    const char *encoding;
+    const char *errors = NULL;
+
+    x = args[0];
+    if (!PyUnicode_Check(args[1])) {
+        _PyArg_BadArgument("bytes", "argument 'encoding'", "str", args[1]);
+        goto exit;
+    }
+    encoding = _PyUnicode_AsUTF8NoNUL(args[1]);
+    if (encoding == NULL) {
+        goto exit;
+    }
+    if (nargs < 3) {
+        goto skip_optional;
+    }
+    if (!PyUnicode_Check(args[2])) {
+        _PyArg_BadArgument("bytes", "argument 'errors'", "str", args[2]);
+        goto exit;
+    }
+    errors = _PyUnicode_AsUTF8NoNUL(args[2]);
+    if (errors == NULL) {
+        goto exit;
+    }
+skip_optional:
+    return_value = bytes_new_encoded_impl(type, x, encoding, errors);
+
+exit:
+    return return_value;
+}
+
+static PyObject *
+bytes_new_from_object_impl(PyTypeObject *type, PyObject *x);
+
+static PyObject *
+bytes_new_from_object(PyTypeObject *type, PyObject *const *args, Py_ssize_t nargs)
+{
+    PyObject *return_value = NULL;
+    PyObject *x;
+
+    x = args[0];
+    return_value = bytes_new_from_object_impl(type, x);
+
+    return return_value;
+}
+
+static PyObject *
 bytes_new_impl(PyTypeObject *type, PyObject *x, const char *encoding,
                const char *errors);
 
@@ -1362,6 +1416,12 @@ bytes_new_helper(PyTypeObject *type, PyObject *const *args,
     const char *encoding = NULL;
     const char *errors = NULL;
 
+    if (nargs >= 2 && nargs <= 3 && !nkw && PyUnicode_Check(args[0])) {
+        return bytes_new_encoded(type, args, nargs);
+    }
+    if (nargs == 1 && !nkw) {
+        return bytes_new_from_object(type, args, nargs);
+    }
     fastargs = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
             /*minpos*/ 0, /*maxpos*/ 3, /*minkw*/ 0, /*varpos*/ 0, argsbuf);
     if (!fastargs) {
@@ -1427,6 +1487,12 @@ bytes_vectorcall(PyObject *type, PyObject *const *args,
     /* Make sure the type object is immutable: the generated
      * vectorcall doesn't deal e.g. with users reassigning __init__. */
     assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
+    if (nargs >= 2 && nargs <= 3 && (!kwnames || !PyTuple_GET_SIZE(kwnames)) && PyUnicode_Check(args[0])) {
+        return bytes_new_encoded(_PyType_CAST(type), args, nargs);
+    }
+    if (nargs == 1 && (!kwnames || !PyTuple_GET_SIZE(kwnames))) {
+        return bytes_new_from_object(_PyType_CAST(type), args, nargs);
+    }
     if (kwnames != NULL || nargs > 3) {
         return bytes_new_helper(_PyType_CAST(type), args, nargs,
             kwnames ? PyTuple_GET_SIZE(kwnames) : 0,
@@ -1464,4 +1530,4 @@ skip_optional:
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=170e9b6af7c1d571 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=c9533ac094d097b2 input=a9049054013a1b77]*/

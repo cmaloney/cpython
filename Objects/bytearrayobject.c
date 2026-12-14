@@ -984,88 +984,89 @@ bytearray_new(PyTypeObject *type, PyObject *args, PyObject *kwds)
     return op;
 }
 
-/*[clinic input]
-@vectorcall
-bytearray.__init__
-
-    source as arg: object = NULL
-    encoding: str = NULL
-    errors: str = NULL
-
-[clinic start generated code]*/
-
+/* Disallow any __init__ call if the object is not resizable (has exports)
+   to make the handling of non-null `source` init values simpler, and
+   empty any previous contents (do this first of all!). */
 static int
-bytearray___init___impl(PyByteArrayObject *self, PyObject *arg,
-                        const char *encoding, const char *errors)
-/*[clinic end generated code: output=4ce1304649c2f8b3 input=24ddb84055f432dd]*/
+bytearray_init_clear(PyByteArrayObject *self)
 {
-    Py_ssize_t count;
-    PyObject *it;
-    PyObject *(*iternext)(PyObject *);
-
-    /* Disallow any __init__ call if the object is not resizable (has exports)
-       to make the handling of non-null `source` init values simpler. */
     if (!_canresize(self)) {
         return -1;
     }
-
-    /* Empty any previous contents (do this first of all!). */
     if (PyByteArray_Resize((PyObject *)self, 0) < 0) {
         return -1;
     }
     assert(self->ob_bytes_object == Py_GetConstantBorrowed(Py_CONSTANT_EMPTY_BYTES));
     assert(self->ob_exports == 0);
+    return 0;
+}
 
-    /* Make a quick exit if no first argument */
-    if (arg == NULL) {
-        if (encoding != NULL || errors != NULL) {
-            PyErr_SetString(PyExc_TypeError,
-                            encoding != NULL ?
-                            "encoding without a string argument" :
-                            "errors without a string argument");
-            return -1;
-        }
+/*[clinic input]
+@overload
+bytearray.__init__ as bytearray_init_encoded
+
+    source as arg: object(guard='PyUnicode_Check')
+    encoding: str
+    errors: str = NULL
+
+[clinic start generated code]*/
+
+static int
+bytearray_init_encoded_impl(PyByteArrayObject *self, PyObject *arg,
+                            const char *encoding, const char *errors)
+/*[clinic end generated code: output=0f4f497deb52eada input=1fd6454d4b054f93]*/
+{
+    /* Encode via the codec registry */
+    PyObject *encoded, *new;
+    if (bytearray_init_clear(self) < 0) {
+        return -1;
+    }
+    encoded = PyUnicode_AsEncodedString(arg, encoding, errors);
+    if (encoded == NULL) {
+        return -1;
+    }
+    assert(PyBytes_Check(encoded));
+
+    /* Most encodes return a new unique bytes, just use it as buffer. */
+    if (_PyObject_IsUniquelyReferenced(encoded)
+        && PyBytes_CheckExact(encoded)
+        && _PyBytes_GET_CACHED_HASH((PyBytesObject*)encoded) == -1)
+    {
+        Py_ssize_t size = PyBytes_GET_SIZE(encoded);
+        self->ob_bytes_object = encoded;
+        bytearray_reinit_from_bytes(self, size);
         return 0;
     }
+    new = bytearray_iconcat((PyObject*)self, encoded);
+    Py_DECREF(encoded);
+    if (new == NULL)
+        return -1;
+    Py_DECREF(new);
+    return 0;
+}
 
+/*[clinic input]
+@overload
+bytearray.__init__ as bytearray_init_from_object
+
+    source as arg: object
+
+[clinic start generated code]*/
+
+static int
+bytearray_init_from_object_impl(PyByteArrayObject *self, PyObject *arg)
+/*[clinic end generated code: output=50d419766d26923b input=083abeaa194ced8e]*/
+{
+    Py_ssize_t count;
+    PyObject *it;
+    PyObject *(*iternext)(PyObject *);
+
+    if (bytearray_init_clear(self) < 0) {
+        return -1;
+    }
     if (PyUnicode_Check(arg)) {
-        /* Encode via the codec registry */
-        PyObject *encoded, *new;
-        if (encoding == NULL) {
-            PyErr_SetString(PyExc_TypeError,
-                            "string argument without an encoding");
-            return -1;
-        }
-        encoded = PyUnicode_AsEncodedString(arg, encoding, errors);
-        if (encoded == NULL) {
-            return -1;
-        }
-        assert(PyBytes_Check(encoded));
-
-        /* Most encodes return a new unique bytes, just use it as buffer. */
-        if (_PyObject_IsUniquelyReferenced(encoded)
-            && PyBytes_CheckExact(encoded)
-            && _PyBytes_GET_CACHED_HASH((PyBytesObject*)encoded) == -1)
-        {
-            Py_ssize_t size = PyBytes_GET_SIZE(encoded);
-            self->ob_bytes_object = encoded;
-            bytearray_reinit_from_bytes(self, size);
-            return 0;
-        }
-        new = bytearray_iconcat((PyObject*)self, encoded);
-        Py_DECREF(encoded);
-        if (new == NULL)
-            return -1;
-        Py_DECREF(new);
-        return 0;
-    }
-
-    /* If it's not unicode, there can't be encoding or errors */
-    if (encoding != NULL || errors != NULL) {
         PyErr_SetString(PyExc_TypeError,
-                        encoding != NULL ?
-                        "encoding without a string argument" :
-                        "errors without a string argument");
+                        "string argument without an encoding");
         return -1;
     }
 
@@ -1202,6 +1203,50 @@ slowpath:
  error:
     /* Error handling when it != NULL */
     Py_DECREF(it);
+    return -1;
+}
+
+/*[clinic input]
+@vectorcall
+bytearray.__init__
+
+    source as arg: object = NULL
+    encoding: str = NULL
+    errors: str = NULL
+
+[clinic start generated code]*/
+
+static int
+bytearray___init___impl(PyByteArrayObject *self, PyObject *arg,
+                        const char *encoding, const char *errors)
+/*[clinic end generated code: output=4ce1304649c2f8b3 input=24ddb84055f432dd]*/
+{
+    /* The overloads handle the positional calls; this routes the calls
+       with keyword arguments to them and rejects the rest. */
+    if (arg != NULL && encoding != NULL && PyUnicode_Check(arg)) {
+        return bytearray_init_encoded_impl(self, arg, encoding, errors);
+    }
+    if (arg != NULL && encoding == NULL && errors == NULL) {
+        return bytearray_init_from_object_impl(self, arg);
+    }
+    if (bytearray_init_clear(self) < 0) {
+        return -1;
+    }
+    if (arg == NULL && encoding == NULL && errors == NULL) {
+        return 0;
+    }
+    if (encoding != NULL) {
+        PyErr_SetString(PyExc_TypeError,
+                        "encoding without a string argument");
+    }
+    else if (arg != NULL && PyUnicode_Check(arg)) {
+        PyErr_SetString(PyExc_TypeError,
+                        "string argument without an encoding");
+    }
+    else {
+        PyErr_SetString(PyExc_TypeError,
+                        "errors without a string argument");
+    }
     return -1;
 }
 

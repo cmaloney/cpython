@@ -2925,54 +2925,51 @@ static PyObject *
 bytes_subtype_new(PyTypeObject *, PyObject *);
 
 /*[clinic input]
-@vectorcall
+@overload
 @classmethod
-bytes.__new__ as bytes_new
+bytes.__new__ as bytes_new_encoded
 
-    source as x: object = NULL
-    encoding: str = NULL
+    source as x: object(guard='PyUnicode_Check')
+    encoding: str
     errors: str = NULL
 
 [clinic start generated code]*/
 
 static PyObject *
-bytes_new_impl(PyTypeObject *type, PyObject *x, const char *encoding,
-               const char *errors)
-/*[clinic end generated code: output=1e0c471be311a425 input=b0248d22e221a095]*/
+bytes_new_encoded_impl(PyTypeObject *type, PyObject *x, const char *encoding,
+                       const char *errors)
+/*[clinic end generated code: output=3657dd1bef91256d input=a07d6e0e45bc1b6c]*/
+
+{
+    /* Encode via the codec registry */
+    PyObject *bytes = PyUnicode_AsEncodedString(x, encoding, errors);
+    if (bytes != NULL && type != &PyBytes_Type) {
+        Py_SETREF(bytes, bytes_subtype_new(type, bytes));
+    }
+    return bytes;
+}
+
+/*[clinic input]
+@overload
+@classmethod
+bytes.__new__ as bytes_new_from_object
+
+    source as x: object
+
+[clinic start generated code]*/
+
+static PyObject *
+bytes_new_from_object_impl(PyTypeObject *type, PyObject *x)
+/*[clinic end generated code: output=275b14f86f5107fc input=c28800bca180a198]*/
+
 {
     PyObject *bytes;
     PyObject *func;
     Py_ssize_t size;
 
-    if (x == NULL) {
-        if (encoding != NULL || errors != NULL) {
-            PyErr_SetString(PyExc_TypeError,
-                            encoding != NULL ?
-                            "encoding without a string argument" :
-                            "errors without a string argument");
-            return NULL;
-        }
-        bytes = Py_GetConstant(Py_CONSTANT_EMPTY_BYTES);
-    }
-    else if (encoding != NULL) {
-        /* Encode via the codec registry */
-        if (!PyUnicode_Check(x)) {
-            PyErr_SetString(PyExc_TypeError,
-                            "encoding without a string argument");
-            return NULL;
-        }
-        bytes = PyUnicode_AsEncodedString(x, encoding, errors);
-    }
-    else if (errors != NULL) {
-        PyErr_SetString(PyExc_TypeError,
-                        PyUnicode_Check(x) ?
-                        "string argument without an encoding" :
-                        "errors without a string argument");
-        return NULL;
-    }
     /* bytes is immutable and bytes.__bytes__() returns an exact bytes
        unchanged, so skip the lookup and the call. */
-    else if (PyBytes_CheckExact(x)) {
+    if (PyBytes_CheckExact(x)) {
         bytes = Py_NewRef(x);
     }
     /* We'd like to call PyObject_Bytes here, but we need to check for an
@@ -3032,6 +3029,52 @@ bytes_new_impl(PyTypeObject *type, PyObject *x, const char *encoding,
     }
 
     return bytes;
+}
+
+/*[clinic input]
+@vectorcall
+@classmethod
+bytes.__new__ as bytes_new
+
+    source as x: object = NULL
+    encoding: str = NULL
+    errors: str = NULL
+
+[clinic start generated code]*/
+
+static PyObject *
+bytes_new_impl(PyTypeObject *type, PyObject *x, const char *encoding,
+               const char *errors)
+/*[clinic end generated code: output=1e0c471be311a425 input=b0248d22e221a095]*/
+{
+    /* The overloads handle the positional calls; this routes the calls
+       with keyword arguments to them and rejects the rest. */
+    if (x != NULL && encoding != NULL && PyUnicode_Check(x)) {
+        return bytes_new_encoded_impl(type, x, encoding, errors);
+    }
+    if (x != NULL && encoding == NULL && errors == NULL) {
+        return bytes_new_from_object_impl(type, x);
+    }
+    if (x == NULL && encoding == NULL && errors == NULL) {
+        PyObject *bytes = Py_GetConstant(Py_CONSTANT_EMPTY_BYTES);
+        if (bytes != NULL && type != &PyBytes_Type) {
+            Py_SETREF(bytes, bytes_subtype_new(type, bytes));
+        }
+        return bytes;
+    }
+    if (encoding != NULL) {
+        PyErr_SetString(PyExc_TypeError,
+                        "encoding without a string argument");
+    }
+    else if (x != NULL && PyUnicode_Check(x)) {
+        PyErr_SetString(PyExc_TypeError,
+                        "string argument without an encoding");
+    }
+    else {
+        PyErr_SetString(PyExc_TypeError,
+                        "errors without a string argument");
+    }
+    return NULL;
 }
 
 static PyObject*

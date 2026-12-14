@@ -6,7 +6,7 @@ preserve
 #  include "pycore_gc.h"          // PyGC_Head
 #endif
 #include "pycore_critical_section.h"// Py_BEGIN_CRITICAL_SECTION()
-#include "pycore_modsupport.h"    // _PyArg_UnpackKeywords()
+#include "pycore_modsupport.h"    // _PyArg_BadArgument()
 #include "pycore_runtime.h"       // _Py_SINGLETON()
 #include "pycore_unicodeobject.h" // _PyUnicode_AsUTF8NoNUL()
 
@@ -87,6 +87,60 @@ bytearray_setitem(PyObject *self, Py_ssize_t i, PyObject *value)
 }
 
 static int
+bytearray_init_encoded_impl(PyByteArrayObject *self, PyObject *arg,
+                            const char *encoding, const char *errors);
+
+static int
+bytearray_init_encoded(PyObject *self, PyObject *const *args, Py_ssize_t nargs)
+{
+    int return_value = -1;
+    PyObject *arg;
+    const char *encoding;
+    const char *errors = NULL;
+
+    arg = args[0];
+    if (!PyUnicode_Check(args[1])) {
+        _PyArg_BadArgument("bytearray", "argument 'encoding'", "str", args[1]);
+        goto exit;
+    }
+    encoding = _PyUnicode_AsUTF8NoNUL(args[1]);
+    if (encoding == NULL) {
+        goto exit;
+    }
+    if (nargs < 3) {
+        goto skip_optional;
+    }
+    if (!PyUnicode_Check(args[2])) {
+        _PyArg_BadArgument("bytearray", "argument 'errors'", "str", args[2]);
+        goto exit;
+    }
+    errors = _PyUnicode_AsUTF8NoNUL(args[2]);
+    if (errors == NULL) {
+        goto exit;
+    }
+skip_optional:
+    return_value = bytearray_init_encoded_impl((PyByteArrayObject *)self, arg, encoding, errors);
+
+exit:
+    return return_value;
+}
+
+static int
+bytearray_init_from_object_impl(PyByteArrayObject *self, PyObject *arg);
+
+static int
+bytearray_init_from_object(PyObject *self, PyObject *const *args, Py_ssize_t nargs)
+{
+    int return_value = -1;
+    PyObject *arg;
+
+    arg = args[0];
+    return_value = bytearray_init_from_object_impl((PyByteArrayObject *)self, arg);
+
+    return return_value;
+}
+
+static int
 bytearray___init___impl(PyByteArrayObject *self, PyObject *arg,
                         const char *encoding, const char *errors);
 
@@ -129,6 +183,12 @@ bytearray___init___helper(PyObject *self, PyObject *const *args,
     const char *encoding = NULL;
     const char *errors = NULL;
 
+    if (nargs >= 2 && nargs <= 3 && !nkw && PyUnicode_Check(args[0])) {
+        return bytearray_init_encoded(self, args, nargs);
+    }
+    if (nargs == 1 && !nkw) {
+        return bytearray_init_from_object(self, args, nargs);
+    }
     fastargs = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
             /*minpos*/ 0, /*maxpos*/ 3, /*minkw*/ 0, /*varpos*/ 0, argsbuf);
     if (!fastargs) {
@@ -196,6 +256,32 @@ bytearray_vectorcall(PyObject *type, PyObject *const *args,
     /* Make sure the type object is immutable: the generated
      * vectorcall doesn't deal e.g. with users reassigning __init__. */
     assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
+    if (nargs >= 2 && nargs <= 3 && (!kwnames || !PyTuple_GET_SIZE(kwnames)) && PyUnicode_Check(args[0])) {
+        self = _PyType_CAST(type)->tp_new(_PyType_CAST(type),
+            (PyObject *)&_Py_SINGLETON(tuple_empty), NULL);
+        if (self == NULL) {
+            return NULL;
+        }
+        _result = bytearray_init_encoded(self, args, nargs);
+        if (_result != 0) {
+            Py_DECREF(self);
+            return NULL;
+        }
+        return self;
+    }
+    if (nargs == 1 && (!kwnames || !PyTuple_GET_SIZE(kwnames))) {
+        self = _PyType_CAST(type)->tp_new(_PyType_CAST(type),
+            (PyObject *)&_Py_SINGLETON(tuple_empty), NULL);
+        if (self == NULL) {
+            return NULL;
+        }
+        _result = bytearray_init_from_object(self, args, nargs);
+        if (_result != 0) {
+            Py_DECREF(self);
+            return NULL;
+        }
+        return self;
+    }
     if (kwnames != NULL || nargs > 3) {
         self = _PyType_CAST(type)->tp_new(_PyType_CAST(type),
             (PyObject *)&_Py_SINGLETON(tuple_empty), NULL);
@@ -1995,4 +2081,4 @@ bytearray_sizeof(PyObject *self, PyObject *Py_UNUSED(ignored))
 {
     return bytearray_sizeof_impl((PyByteArrayObject *)self);
 }
-/*[clinic end generated code: output=929000ece26fc1d3 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=1b723b01990e7970 input=a9049054013a1b77]*/
