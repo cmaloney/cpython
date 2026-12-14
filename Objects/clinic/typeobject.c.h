@@ -3,6 +3,7 @@ preserve
 [clinic start generated code]*/
 
 #include "pycore_modsupport.h"    // _PyArg_BadArgument()
+#include "pycore_tuple.h"         // _PyTuple_ITEMS()
 
 PyDoc_STRVAR(type___instancecheck____doc__,
 "__instancecheck__($self, instance, /)\n"
@@ -130,6 +131,57 @@ static PyObject *
 type___sizeof__(PyObject *self, PyObject *Py_UNUSED(ignored))
 {
     return type___sizeof___impl((PyTypeObject *)self);
+}
+
+static PyObject *
+object_new_impl(PyTypeObject *type, PyObject * const *args,
+                Py_ssize_t args_length, PyObject *kwargs);
+
+static PyObject *
+object_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
+{
+    PyObject *return_value = NULL;
+    PyObject * const *__clinic_args;
+    Py_ssize_t args_length;
+    PyObject *__clinic_kwargs = NULL;
+
+    __clinic_args = _PyTuple_ITEMS(args);
+    args_length = PyTuple_GET_SIZE(args);
+    __clinic_kwargs = kwargs;
+    return_value = object_new_impl(type, __clinic_args, args_length, __clinic_kwargs);
+
+    return return_value;
+}
+
+static PyObject *
+object_vectorcall(PyObject *type, PyObject *const *args,
+    size_t nargsf, PyObject *kwnames)
+{
+    PyObject *return_value = NULL;
+    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
+    PyObject * const *__clinic_args;
+    Py_ssize_t args_length;
+    PyObject *__clinic_kwargs = NULL;
+
+    assert(_PyType_CAST(type)->tp_new == object_new);
+    /* Make sure the type object is immutable: the generated
+     * vectorcall doesn't deal e.g. with users reassigning __init__. */
+    assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
+    __clinic_args = args;
+    args_length = nargs;
+    if (kwnames != NULL) {
+        __clinic_kwargs = _PyStack_AsDict(args + nargs, kwnames);
+        if (__clinic_kwargs == NULL) {
+            goto exit;
+        }
+    }
+    return_value = object_new_impl(_PyType_CAST(type), __clinic_args, args_length, __clinic_kwargs);
+
+exit:
+    /* Cleanup for kwargs */
+    Py_XDECREF(__clinic_kwargs);
+
+    return return_value;
 }
 
 PyDoc_STRVAR(object___getstate____doc__,
@@ -262,4 +314,4 @@ object___dir__(PyObject *self, PyObject *Py_UNUSED(ignored))
 {
     return object___dir___impl(self);
 }
-/*[clinic end generated code: output=b55c0d257e2518d2 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=05c8f584ddf0cf3f input=a9049054013a1b77]*/

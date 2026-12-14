@@ -7423,10 +7423,22 @@ object_init(PyObject *self, PyObject *args, PyObject *kwds)
     return 0;
 }
 
+/*[clinic input]
+@vectorcall
+@classmethod
+object.__new__ as object_new
+
+    *args: array
+    **kwargs: dict
+
+[clinic start generated code]*/
+
 static PyObject *
-object_new(PyTypeObject *type, PyObject *args, PyObject *kwds)
+object_new_impl(PyTypeObject *type, PyObject * const *args,
+                Py_ssize_t args_length, PyObject *kwargs)
+/*[clinic end generated code: output=ec807840aa67c4ff input=d8b15ba7682de3f5]*/
 {
-    if (excess_args(args, kwds)) {
+    if (args_length || (kwargs && PyDict_GET_SIZE(kwargs))) {
         if (type->tp_new != object_new) {
             PyErr_SetString(PyExc_TypeError,
                             "object.__new__() takes exactly one argument (the type to instantiate)");
@@ -8654,6 +8666,7 @@ PyTypeObject PyBaseObject_Type = {
     PyType_GenericAlloc,                        /* tp_alloc */
     object_new,                                 /* tp_new */
     PyObject_Free,                              /* tp_free */
+    .tp_vectorcall = object_vectorcall,
 };
 
 
