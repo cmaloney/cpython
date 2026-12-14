@@ -3564,8 +3564,8 @@ class ClinicParserTest(TestCase):
                                    function_index=2)
         self.assertTrue(func.vectorcall)
 
-    def test_vectorcall_takes_no_arguments(self):
-        err = "at_vectorcall() takes 1 positional argument but 2 were given"
+    def test_vectorcall_invalid_argument(self):
+        err = "@vectorcall: invalid argument 'bogus=True'"
         block = """
             module m
             class Foo "FooObject *" "Foo_Type"
