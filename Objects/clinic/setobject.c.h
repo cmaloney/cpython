@@ -690,17 +690,8 @@ set_vectorcall(PyObject *type, PyObject *const *args,
     }
     iterable = args[0];
 skip_optional:
-    self = set_new(_PyType_CAST(type),
-        (PyObject *)&_Py_SINGLETON(tuple_empty), NULL);
-    if (self == NULL) {
-        goto exit;
-    }
-    _result = set_init_impl((PySetObject *)self, iterable);
-    if (_result != 0) {
-        Py_DECREF(self);
-        goto exit;
-    }
-    return_value = self;
+    (void)self; (void)_result;
+    return_value = make_new_set(_PyType_CAST(type), iterable);
 
 exit:
     return return_value;

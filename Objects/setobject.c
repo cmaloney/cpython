@@ -45,6 +45,7 @@
 #include "stringlib/eq.h"               // unicode_eq()
 #include <stddef.h>                     // offsetof()
 static PyObject *set_new(PyTypeObject *, PyObject *, PyObject *);
+static PyObject *make_new_set(PyTypeObject *, PyObject *);
 
 #include "clinic/setobject.c.h"
 
@@ -1356,7 +1357,7 @@ set_update_lock_held(PySetObject *so, PyObject *other)
 }
 
 // set_update for a `so` that is only visible to the current thread
-static Py_ALWAYS_INLINE int
+static int
 set_update_local(PySetObject *so, PyObject *other)
 {
     assert(Py_REFCNT(so) == 1);
