@@ -44,7 +44,6 @@
 
 #include "stringlib/eq.h"               // unicode_eq()
 #include <stddef.h>                     // offsetof()
-static PyObject *set_new(PyTypeObject *, PyObject *, PyObject *);
 static PyObject *make_new_set(PyTypeObject *, PyObject *);
 
 #include "clinic/setobject.c.h"
@@ -2857,7 +2856,7 @@ set___sizeof___impl(PySetObject *so)
 }
 
 /*[clinic input]
-@vectorcall
+@vectorcall construct=make_new_set
 set.__init__ as set_init
     self: self(type="PySetObject *", always_reject_kwargs=True)
     iterable: object(c_default="NULL") = ()
@@ -2868,7 +2867,7 @@ Build an unordered collection of unique elements.
 
 static int
 set_init_impl(PySetObject *self, PyObject *iterable)
-/*[clinic end generated code: output=73fe2a1d06e3194f input=4e66bdfdd7311c21]*/
+/*[clinic end generated code: output=73fe2a1d06e3194f input=f47a8faa060d7511]*/
 {
     // A set's hash stays -1 from make_new_set(); only frozenset caches it.
     if (_PyObject_IsUniquelyReferenced((PyObject *)self) && self->fill == 0) {

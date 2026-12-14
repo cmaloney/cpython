@@ -4,7 +4,6 @@ preserve
 
 #include "pycore_critical_section.h"// Py_BEGIN_CRITICAL_SECTION()
 #include "pycore_modsupport.h"    // _PyArg_CheckPositional()
-#include "pycore_runtime.h"       // _Py_SINGLETON()
 
 static PyObject *
 set_repr_impl(PySetObject *so);
@@ -671,8 +670,6 @@ set_vectorcall(PyObject *type, PyObject *const *args,
 {
     PyObject *return_value = NULL;
     Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
-    PyObject *self;
-    int _result;
     PyObject *iterable = NULL;
 
     assert(_PyType_CAST(type)->tp_init == set_init);
@@ -690,10 +687,9 @@ set_vectorcall(PyObject *type, PyObject *const *args,
     }
     iterable = args[0];
 skip_optional:
-    (void)self; (void)_result;
     return_value = make_new_set(_PyType_CAST(type), iterable);
 
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=e30b4020709181f1 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=f07c49829467ae39 input=a9049054013a1b77]*/
