@@ -690,7 +690,7 @@ set_vectorcall(PyObject *type, PyObject *const *args,
     }
     iterable = args[0];
 skip_optional:
-    self = _PyType_CAST(type)->tp_new(_PyType_CAST(type),
+    self = set_new(_PyType_CAST(type),
         (PyObject *)&_Py_SINGLETON(tuple_empty), NULL);
     if (self == NULL) {
         goto exit;

@@ -44,6 +44,8 @@
 
 #include "stringlib/eq.h"               // unicode_eq()
 #include <stddef.h>                     // offsetof()
+static PyObject *set_new(PyTypeObject *, PyObject *, PyObject *);
+
 #include "clinic/setobject.c.h"
 
 /*[clinic input]
