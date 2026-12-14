@@ -185,6 +185,21 @@ skip_optional:
     return return_value;
 }
 
+static PyObject *
+date_new_from_pickle_impl(PyTypeObject *type, PyObject *state);
+
+static PyObject *
+date_new_from_pickle(PyTypeObject *type, PyObject *const *args, Py_ssize_t nargs)
+{
+    PyObject *return_value = NULL;
+    PyObject *state;
+
+    state = args[0];
+    return_value = date_new_from_pickle_impl(type, state);
+
+    return return_value;
+}
+
 PyDoc_STRVAR(datetime_date__doc__,
 "date(year, month, day)\n"
 "--\n"
@@ -195,7 +210,8 @@ static PyObject *
 datetime_date_impl(PyTypeObject *type, int year, int month, int day);
 
 static PyObject *
-datetime_date(PyTypeObject *type, PyObject *args, PyObject *kwargs)
+datetime_date_helper(PyTypeObject *type, PyObject *const *args,
+    Py_ssize_t nargs, Py_ssize_t nkw, PyObject *kwargs, PyObject *kwnames)
 {
     PyObject *return_value = NULL;
     #if defined(Py_BUILD_CORE) && !defined(Py_BUILD_CORE_MODULE)
@@ -227,12 +243,14 @@ datetime_date(PyTypeObject *type, PyObject *args, PyObject *kwargs)
     #undef KWTUPLE
     PyObject *argsbuf[3];
     PyObject * const *fastargs;
-    Py_ssize_t nargs = PyTuple_GET_SIZE(args);
     int year;
     int month;
     int day;
 
-    fastargs = _PyArg_UnpackKeywords(_PyTuple_CAST(args)->ob_item, nargs, kwargs, NULL, &_parser,
+    if (nargs == 1 && !nkw && date_is_pickle_state(args[0])) {
+        return date_new_from_pickle(type, args, nargs);
+    }
+    fastargs = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
             /*minpos*/ 3, /*maxpos*/ 3, /*minkw*/ 0, /*varpos*/ 0, argsbuf);
     if (!fastargs) {
         goto exit;
@@ -250,6 +268,55 @@ datetime_date(PyTypeObject *type, PyObject *args, PyObject *kwargs)
         goto exit;
     }
     return_value = datetime_date_impl(type, year, month, day);
+
+exit:
+    return return_value;
+}
+
+static PyObject *
+datetime_date(PyTypeObject *type, PyObject *args, PyObject *kwargs)
+{
+    return datetime_date_helper(type, _PyTuple_CAST(args)->ob_item,
+        PyTuple_GET_SIZE(args),
+        kwargs ? PyDict_GET_SIZE(kwargs) : 0,
+        kwargs, NULL);
+}
+
+static PyObject *
+datetime_date_vectorcall(PyObject *type, PyObject *const *args,
+    size_t nargsf, PyObject *kwnames)
+{
+    PyObject *return_value = NULL;
+    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
+    int year;
+    int month;
+    int day;
+
+    assert(_PyType_CAST(type)->tp_new == datetime_date);
+    /* Make sure the type object is immutable: the generated
+     * vectorcall doesn't deal e.g. with users reassigning __init__. */
+    assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
+    if (nargs == 1 && (!kwnames || !PyTuple_GET_SIZE(kwnames)) && date_is_pickle_state(args[0])) {
+        return date_new_from_pickle(_PyType_CAST(type), args, nargs);
+    }
+    if (kwnames != NULL || nargs < 3 || nargs > 3) {
+        return datetime_date_helper(_PyType_CAST(type), args, nargs,
+            kwnames ? PyTuple_GET_SIZE(kwnames) : 0,
+            NULL, kwnames);
+    }
+    year = PyLong_AsInt(args[0]);
+    if (year == -1 && PyErr_Occurred()) {
+        goto exit;
+    }
+    month = PyLong_AsInt(args[1]);
+    if (month == -1 && PyErr_Occurred()) {
+        goto exit;
+    }
+    day = PyLong_AsInt(args[2]);
+    if (day == -1 && PyErr_Occurred()) {
+        goto exit;
+    }
+    return_value = datetime_date_impl(_PyType_CAST(type), year, month, day);
 
 exit:
     return return_value;
@@ -843,6 +910,28 @@ exit:
     return return_value;
 }
 
+static PyObject *
+time_new_from_pickle_impl(PyTypeObject *type, PyObject *state,
+                          PyObject *tzinfo);
+
+static PyObject *
+time_new_from_pickle(PyTypeObject *type, PyObject *const *args, Py_ssize_t nargs)
+{
+    PyObject *return_value = NULL;
+    PyObject *state;
+    PyObject *tzinfo = Py_None;
+
+    state = args[0];
+    if (nargs < 2) {
+        goto skip_optional;
+    }
+    tzinfo = args[1];
+skip_optional:
+    return_value = time_new_from_pickle_impl(type, state, tzinfo);
+
+    return return_value;
+}
+
 PyDoc_STRVAR(datetime_time__doc__,
 "time(hour=0, minute=0, second=0, microsecond=0, tzinfo=None, *, fold=0)\n"
 "--\n"
@@ -857,7 +946,8 @@ datetime_time_impl(PyTypeObject *type, int hour, int minute, int second,
                    int microsecond, PyObject *tzinfo, int fold);
 
 static PyObject *
-datetime_time(PyTypeObject *type, PyObject *args, PyObject *kwargs)
+datetime_time_helper(PyTypeObject *type, PyObject *const *args,
+    Py_ssize_t nargs, Py_ssize_t nkw, PyObject *kwargs, PyObject *kwnames)
 {
     PyObject *return_value = NULL;
     #if defined(Py_BUILD_CORE) && !defined(Py_BUILD_CORE_MODULE)
@@ -889,8 +979,7 @@ datetime_time(PyTypeObject *type, PyObject *args, PyObject *kwargs)
     #undef KWTUPLE
     PyObject *argsbuf[6];
     PyObject * const *fastargs;
-    Py_ssize_t nargs = PyTuple_GET_SIZE(args);
-    Py_ssize_t noptargs = nargs + (kwargs ? PyDict_GET_SIZE(kwargs) : 0) - 0;
+    Py_ssize_t noptargs = nargs + nkw - 0;
     int hour = 0;
     int minute = 0;
     int second = 0;
@@ -898,7 +987,10 @@ datetime_time(PyTypeObject *type, PyObject *args, PyObject *kwargs)
     PyObject *tzinfo = Py_None;
     int fold = 0;
 
-    fastargs = _PyArg_UnpackKeywords(_PyTuple_CAST(args)->ob_item, nargs, kwargs, NULL, &_parser,
+    if (nargs >= 1 && nargs <= 2 && !nkw && time_is_pickle_state(args[0])) {
+        return time_new_from_pickle(type, args, nargs);
+    }
+    fastargs = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
             /*minpos*/ 0, /*maxpos*/ 5, /*minkw*/ 0, /*varpos*/ 0, argsbuf);
     if (!fastargs) {
         goto exit;
@@ -961,6 +1053,33 @@ skip_optional_kwonly:
 
 exit:
     return return_value;
+}
+
+static PyObject *
+datetime_time(PyTypeObject *type, PyObject *args, PyObject *kwargs)
+{
+    return datetime_time_helper(type, _PyTuple_CAST(args)->ob_item,
+        PyTuple_GET_SIZE(args),
+        kwargs ? PyDict_GET_SIZE(kwargs) : 0,
+        kwargs, NULL);
+}
+
+static PyObject *
+datetime_time_vectorcall(PyObject *type, PyObject *const *args,
+    size_t nargsf, PyObject *kwnames)
+{
+    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
+
+    assert(_PyType_CAST(type)->tp_new == datetime_time);
+    /* Make sure the type object is immutable: the generated
+     * vectorcall doesn't deal e.g. with users reassigning __init__. */
+    assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
+    if (nargs >= 1 && nargs <= 2 && (!kwnames || !PyTuple_GET_SIZE(kwnames)) && time_is_pickle_state(args[0])) {
+        return time_new_from_pickle(_PyType_CAST(type), args, nargs);
+    }
+    return datetime_time_helper(_PyType_CAST(type), args, nargs,
+        kwnames ? PyTuple_GET_SIZE(kwnames) : 0,
+        NULL, kwnames);
 }
 
 PyDoc_STRVAR(datetime_time_strptime__doc__,
@@ -1372,6 +1491,28 @@ datetime_time___reduce__(PyObject *self, PyObject *Py_UNUSED(ignored))
     return datetime_time___reduce___impl((PyDateTime_Time *)self);
 }
 
+static PyObject *
+datetime_new_from_pickle_impl(PyTypeObject *type, PyObject *state,
+                              PyObject *tzinfo);
+
+static PyObject *
+datetime_new_from_pickle(PyTypeObject *type, PyObject *const *args, Py_ssize_t nargs)
+{
+    PyObject *return_value = NULL;
+    PyObject *state;
+    PyObject *tzinfo = Py_None;
+
+    state = args[0];
+    if (nargs < 2) {
+        goto skip_optional;
+    }
+    tzinfo = args[1];
+skip_optional:
+    return_value = datetime_new_from_pickle_impl(type, state, tzinfo);
+
+    return return_value;
+}
+
 PyDoc_STRVAR(datetime_datetime__doc__,
 "datetime(year, month, day, hour=0, minute=0, second=0, microsecond=0,\n"
 "         tzinfo=None, *, fold=0)\n"
@@ -1388,7 +1529,8 @@ datetime_datetime_impl(PyTypeObject *type, int year, int month, int day,
                        PyObject *tzinfo, int fold);
 
 static PyObject *
-datetime_datetime(PyTypeObject *type, PyObject *args, PyObject *kwargs)
+datetime_datetime_helper(PyTypeObject *type, PyObject *const *args,
+    Py_ssize_t nargs, Py_ssize_t nkw, PyObject *kwargs, PyObject *kwnames)
 {
     PyObject *return_value = NULL;
     #if defined(Py_BUILD_CORE) && !defined(Py_BUILD_CORE_MODULE)
@@ -1420,8 +1562,7 @@ datetime_datetime(PyTypeObject *type, PyObject *args, PyObject *kwargs)
     #undef KWTUPLE
     PyObject *argsbuf[9];
     PyObject * const *fastargs;
-    Py_ssize_t nargs = PyTuple_GET_SIZE(args);
-    Py_ssize_t noptargs = nargs + (kwargs ? PyDict_GET_SIZE(kwargs) : 0) - 3;
+    Py_ssize_t noptargs = nargs + nkw - 3;
     int year;
     int month;
     int day;
@@ -1432,7 +1573,10 @@ datetime_datetime(PyTypeObject *type, PyObject *args, PyObject *kwargs)
     PyObject *tzinfo = Py_None;
     int fold = 0;
 
-    fastargs = _PyArg_UnpackKeywords(_PyTuple_CAST(args)->ob_item, nargs, kwargs, NULL, &_parser,
+    if (nargs >= 1 && nargs <= 2 && !nkw && datetime_is_pickle_state(args[0])) {
+        return datetime_new_from_pickle(type, args, nargs);
+    }
+    fastargs = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
             /*minpos*/ 3, /*maxpos*/ 8, /*minkw*/ 0, /*varpos*/ 0, argsbuf);
     if (!fastargs) {
         goto exit;
@@ -1507,6 +1651,33 @@ skip_optional_kwonly:
 
 exit:
     return return_value;
+}
+
+static PyObject *
+datetime_datetime(PyTypeObject *type, PyObject *args, PyObject *kwargs)
+{
+    return datetime_datetime_helper(type, _PyTuple_CAST(args)->ob_item,
+        PyTuple_GET_SIZE(args),
+        kwargs ? PyDict_GET_SIZE(kwargs) : 0,
+        kwargs, NULL);
+}
+
+static PyObject *
+datetime_datetime_vectorcall(PyObject *type, PyObject *const *args,
+    size_t nargsf, PyObject *kwnames)
+{
+    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
+
+    assert(_PyType_CAST(type)->tp_new == datetime_datetime);
+    /* Make sure the type object is immutable: the generated
+     * vectorcall doesn't deal e.g. with users reassigning __init__. */
+    assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
+    if (nargs >= 1 && nargs <= 2 && (!kwnames || !PyTuple_GET_SIZE(kwnames)) && datetime_is_pickle_state(args[0])) {
+        return datetime_new_from_pickle(_PyType_CAST(type), args, nargs);
+    }
+    return datetime_datetime_helper(_PyType_CAST(type), args, nargs,
+        kwnames ? PyTuple_GET_SIZE(kwnames) : 0,
+        NULL, kwnames);
 }
 
 PyDoc_STRVAR(datetime_datetime_now__doc__,
@@ -2195,4 +2366,4 @@ datetime_datetime___reduce__(PyObject *self, PyObject *Py_UNUSED(ignored))
 {
     return datetime_datetime___reduce___impl((PyDateTime_DateTime *)self);
 }
-/*[clinic end generated code: output=380121f4e088e032 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=c81b58e7076507fa input=a9049054013a1b77]*/

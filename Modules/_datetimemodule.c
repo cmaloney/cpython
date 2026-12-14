@@ -349,6 +349,10 @@ class datetime.timezone "PyDateTime_TimeZone *" "&PyDateTime_TimeZoneType"
 [clinic start generated code]*/
 /*[clinic end generated code: output=da39a3ee5e6b4b0d input=c54b9adf60082f0d]*/
 
+static int date_is_pickle_state(PyObject *);
+static int time_is_pickle_state(PyObject *);
+static int datetime_is_pickle_state(PyObject *);
+
 #include "clinic/_datetimemodule.c.h"
 
 
@@ -3212,45 +3216,52 @@ date_from_pickle(PyTypeObject *type, PyObject *state)
     return (PyObject *)me;
 }
 
-static PyObject *
-date_new(PyTypeObject *type, PyObject *args, PyObject *kw)
+/* Check for invocation from pickle with __getstate__ state */
+static int
+date_is_pickle_state(PyObject *state)
 {
-    /* Check for invocation from pickle with __getstate__ state */
-    if (PyTuple_GET_SIZE(args) == 1) {
-        PyObject *state = PyTuple_GET_ITEM(args, 0);
-        if (PyBytes_Check(state)) {
-            if (PyBytes_GET_SIZE(state) == _PyDateTime_DATE_DATASIZE &&
-                MONTH_IS_SANE(PyBytes_AS_STRING(state)[2]))
-            {
-                return date_from_pickle(type, state);
-            }
-        }
-        else if (PyUnicode_Check(state)) {
-            if (PyUnicode_GET_LENGTH(state) == _PyDateTime_DATE_DATASIZE &&
-                MONTH_IS_SANE(PyUnicode_READ_CHAR(state, 2)))
-            {
-                state = PyUnicode_AsLatin1String(state);
-                if (state == NULL) {
-                    if (PyErr_ExceptionMatches(PyExc_UnicodeEncodeError)) {
-                        /* More informative error message. */
-                        PyErr_SetString(PyExc_ValueError,
-                            "Failed to encode latin1 string when unpickling "
-                            "a date object. "
-                            "pickle.load(data, encoding='latin1') is assumed.");
-                    }
-                    return NULL;
-                }
-                PyObject *self = date_from_pickle(type, state);
-                Py_DECREF(state);
-                return self;
-            }
-        }
+    if (PyBytes_Check(state)) {
+        return (PyBytes_GET_SIZE(state) == _PyDateTime_DATE_DATASIZE &&
+                MONTH_IS_SANE(PyBytes_AS_STRING(state)[2]));
     }
-
-    return datetime_date(type, args, kw);
+    return (PyUnicode_Check(state) &&
+            PyUnicode_GET_LENGTH(state) == _PyDateTime_DATE_DATASIZE &&
+            MONTH_IS_SANE(PyUnicode_READ_CHAR(state, 2)));
 }
 
 /*[clinic input]
+@overload
+@classmethod
+datetime.date.__new__ as date_new_from_pickle
+    state: object(guard='date_is_pickle_state')
+    /
+[clinic start generated code]*/
+
+static PyObject *
+date_new_from_pickle_impl(PyTypeObject *type, PyObject *state)
+/*[clinic end generated code: output=81d35bd652a154ee input=1bf3b145f1c7471a]*/
+{
+    if (PyBytes_Check(state)) {
+        return date_from_pickle(type, state);
+    }
+    state = PyUnicode_AsLatin1String(state);
+    if (state == NULL) {
+        if (PyErr_ExceptionMatches(PyExc_UnicodeEncodeError)) {
+            /* More informative error message. */
+            PyErr_SetString(PyExc_ValueError,
+                "Failed to encode latin1 string when unpickling "
+                "a date object. "
+                "pickle.load(data, encoding='latin1') is assumed.");
+        }
+        return NULL;
+    }
+    PyObject *self = date_from_pickle(type, state);
+    Py_DECREF(state);
+    return self;
+}
+
+/*[clinic input]
+@vectorcall
 @classmethod
 datetime.date.__new__
 
@@ -3263,7 +3274,7 @@ Concrete date type.
 
 static PyObject *
 datetime_date_impl(PyTypeObject *type, int year, int month, int day)
-/*[clinic end generated code: output=6654caa3dea7d518 input=fd1bac0658690455]*/
+/*[clinic end generated code: output=6654caa3dea7d518 input=f4ad245bb1d4f2a3]*/
 {
     return new_date_ex(year, month, day, type);
 }
@@ -4121,8 +4132,9 @@ static PyTypeObject PyDateTime_DateType = {
     0,                                                  /* tp_dictoffset */
     0,                                                  /* tp_init */
     0,                                                  /* tp_alloc */
-    date_new,                                           /* tp_new */
+    datetime_date,                                      /* tp_new */
     0,                                                  /* tp_free */
+    .tp_vectorcall = datetime_date_vectorcall,
 };
 
 /*
@@ -4727,49 +4739,54 @@ time_from_pickle(PyTypeObject *type, PyObject *state, PyObject *tzinfo)
     return (PyObject *)me;
 }
 
-static PyObject *
-time_new(PyTypeObject *type, PyObject *args, PyObject *kw)
+/* Check for invocation from pickle with __getstate__ state */
+static int
+time_is_pickle_state(PyObject *state)
 {
-    /* Check for invocation from pickle with __getstate__ state */
-    if (PyTuple_GET_SIZE(args) >= 1 && PyTuple_GET_SIZE(args) <= 2) {
-        PyObject *state = PyTuple_GET_ITEM(args, 0);
-        PyObject *tzinfo = Py_None;
-        if (PyTuple_GET_SIZE(args) == 2) {
-            tzinfo = PyTuple_GET_ITEM(args, 1);
-        }
-        if (PyBytes_Check(state)) {
-            if (PyBytes_GET_SIZE(state) == _PyDateTime_TIME_DATASIZE &&
-                (0x7F & ((unsigned char) (PyBytes_AS_STRING(state)[0]))) < 24)
-            {
-                return time_from_pickle(type, state, tzinfo);
-            }
-        }
-        else if (PyUnicode_Check(state)) {
-            if (PyUnicode_GET_LENGTH(state) == _PyDateTime_TIME_DATASIZE &&
-                (0x7F & PyUnicode_READ_CHAR(state, 0)) < 24)
-            {
-                state = PyUnicode_AsLatin1String(state);
-                if (state == NULL) {
-                    if (PyErr_ExceptionMatches(PyExc_UnicodeEncodeError)) {
-                        /* More informative error message. */
-                        PyErr_SetString(PyExc_ValueError,
-                            "Failed to encode latin1 string when unpickling "
-                            "a time object. "
-                            "pickle.load(data, encoding='latin1') is assumed.");
-                    }
-                    return NULL;
-                }
-                PyObject *self = time_from_pickle(type, state, tzinfo);
-                Py_DECREF(state);
-                return self;
-            }
-        }
+    if (PyBytes_Check(state)) {
+        return (PyBytes_GET_SIZE(state) == _PyDateTime_TIME_DATASIZE &&
+                (0x7F & ((unsigned char) (PyBytes_AS_STRING(state)[0]))) < 24);
     }
-
-    return datetime_time(type, args, kw);
+    return (PyUnicode_Check(state) &&
+            PyUnicode_GET_LENGTH(state) == _PyDateTime_TIME_DATASIZE &&
+            (0x7F & PyUnicode_READ_CHAR(state, 0)) < 24);
 }
 
 /*[clinic input]
+@overload
+@classmethod
+datetime.time.__new__ as time_new_from_pickle
+    state: object(guard='time_is_pickle_state')
+    tzinfo: object = None
+    /
+[clinic start generated code]*/
+
+static PyObject *
+time_new_from_pickle_impl(PyTypeObject *type, PyObject *state,
+                          PyObject *tzinfo)
+/*[clinic end generated code: output=9303cbe8be187404 input=08b043dbd174ae37]*/
+{
+    if (PyBytes_Check(state)) {
+        return time_from_pickle(type, state, tzinfo);
+    }
+    state = PyUnicode_AsLatin1String(state);
+    if (state == NULL) {
+        if (PyErr_ExceptionMatches(PyExc_UnicodeEncodeError)) {
+            /* More informative error message. */
+            PyErr_SetString(PyExc_ValueError,
+                "Failed to encode latin1 string when unpickling "
+                "a time object. "
+                "pickle.load(data, encoding='latin1') is assumed.");
+        }
+        return NULL;
+    }
+    PyObject *self = time_from_pickle(type, state, tzinfo);
+    Py_DECREF(state);
+    return self;
+}
+
+/*[clinic input]
+@vectorcall
 @classmethod
 datetime.time.__new__
 
@@ -4790,7 +4807,7 @@ a tzinfo subclass. The remaining arguments may be ints.
 static PyObject *
 datetime_time_impl(PyTypeObject *type, int hour, int minute, int second,
                    int microsecond, PyObject *tzinfo, int fold)
-/*[clinic end generated code: output=f06bb4315225e7f6 input=0148df5e8138fe7b]*/
+/*[clinic end generated code: output=f06bb4315225e7f6 input=06cc571159ca79ac]*/
 {
     return new_time_ex2(hour, minute, second, microsecond, tzinfo, fold, type);
 }
@@ -5428,8 +5445,9 @@ static PyTypeObject PyDateTime_TimeType = {
     0,                                          /* tp_dictoffset */
     0,                                          /* tp_init */
     time_alloc,                                 /* tp_alloc */
-    time_new,                                   /* tp_new */
+    datetime_time,                              /* tp_new */
     0,                                          /* tp_free */
+    .tp_vectorcall = datetime_time_vectorcall,
 };
 
 /*
@@ -5529,49 +5547,54 @@ datetime_from_pickle(PyTypeObject *type, PyObject *state, PyObject *tzinfo)
     return (PyObject *)me;
 }
 
-static PyObject *
-datetime_new(PyTypeObject *type, PyObject *args, PyObject *kw)
+/* Check for invocation from pickle with __getstate__ state */
+static int
+datetime_is_pickle_state(PyObject *state)
 {
-    /* Check for invocation from pickle with __getstate__ state */
-    if (PyTuple_GET_SIZE(args) >= 1 && PyTuple_GET_SIZE(args) <= 2) {
-        PyObject *state = PyTuple_GET_ITEM(args, 0);
-        PyObject *tzinfo = Py_None;
-        if (PyTuple_GET_SIZE(args) == 2) {
-            tzinfo = PyTuple_GET_ITEM(args, 1);
-        }
-        if (PyBytes_Check(state)) {
-            if (PyBytes_GET_SIZE(state) == _PyDateTime_DATETIME_DATASIZE &&
-                MONTH_IS_SANE(PyBytes_AS_STRING(state)[2] & 0x7F))
-            {
-                return datetime_from_pickle(type, state, tzinfo);
-            }
-        }
-        else if (PyUnicode_Check(state)) {
-            if (PyUnicode_GET_LENGTH(state) == _PyDateTime_DATETIME_DATASIZE &&
-                MONTH_IS_SANE(PyUnicode_READ_CHAR(state, 2) & 0x7F))
-            {
-                state = PyUnicode_AsLatin1String(state);
-                if (state == NULL) {
-                    if (PyErr_ExceptionMatches(PyExc_UnicodeEncodeError)) {
-                        /* More informative error message. */
-                        PyErr_SetString(PyExc_ValueError,
-                            "Failed to encode latin1 string when unpickling "
-                            "a datetime object. "
-                            "pickle.load(data, encoding='latin1') is assumed.");
-                    }
-                    return NULL;
-                }
-                PyObject *self = datetime_from_pickle(type, state, tzinfo);
-                Py_DECREF(state);
-                return self;
-            }
-        }
+    if (PyBytes_Check(state)) {
+        return (PyBytes_GET_SIZE(state) == _PyDateTime_DATETIME_DATASIZE &&
+                MONTH_IS_SANE(PyBytes_AS_STRING(state)[2] & 0x7F));
     }
-
-    return datetime_datetime(type, args, kw);
+    return (PyUnicode_Check(state) &&
+            PyUnicode_GET_LENGTH(state) == _PyDateTime_DATETIME_DATASIZE &&
+            MONTH_IS_SANE(PyUnicode_READ_CHAR(state, 2) & 0x7F));
 }
 
 /*[clinic input]
+@overload
+@classmethod
+datetime.datetime.__new__ as datetime_new_from_pickle
+    state: object(guard='datetime_is_pickle_state')
+    tzinfo: object = None
+    /
+[clinic start generated code]*/
+
+static PyObject *
+datetime_new_from_pickle_impl(PyTypeObject *type, PyObject *state,
+                              PyObject *tzinfo)
+/*[clinic end generated code: output=037258cb33b1ac5c input=d38995c73849b903]*/
+{
+    if (PyBytes_Check(state)) {
+        return datetime_from_pickle(type, state, tzinfo);
+    }
+    state = PyUnicode_AsLatin1String(state);
+    if (state == NULL) {
+        if (PyErr_ExceptionMatches(PyExc_UnicodeEncodeError)) {
+            /* More informative error message. */
+            PyErr_SetString(PyExc_ValueError,
+                "Failed to encode latin1 string when unpickling "
+                "a datetime object. "
+                "pickle.load(data, encoding='latin1') is assumed.");
+        }
+        return NULL;
+    }
+    PyObject *self = datetime_from_pickle(type, state, tzinfo);
+    Py_DECREF(state);
+    return self;
+}
+
+/*[clinic input]
+@vectorcall
 @classmethod
 datetime.datetime.__new__
 
@@ -5596,7 +5619,7 @@ static PyObject *
 datetime_datetime_impl(PyTypeObject *type, int year, int month, int day,
                        int hour, int minute, int second, int microsecond,
                        PyObject *tzinfo, int fold)
-/*[clinic end generated code: output=47983ddb47d36037 input=c7fd85dcf6fe9691]*/
+/*[clinic end generated code: output=47983ddb47d36037 input=abb16be608529140]*/
 {
     return new_datetime_ex2(year, month, day,
                             hour, minute, second, microsecond,
@@ -7418,8 +7441,9 @@ static PyTypeObject PyDateTime_DateTimeType = {
     0,                                          /* tp_dictoffset */
     0,                                          /* tp_init */
     datetime_alloc,                             /* tp_alloc */
-    datetime_new,                               /* tp_new */
+    datetime_datetime,                          /* tp_new */
     0,                                          /* tp_free */
+    .tp_vectorcall = datetime_datetime_vectorcall,
 };
 
 /* ---------------------------------------------------------------------------
