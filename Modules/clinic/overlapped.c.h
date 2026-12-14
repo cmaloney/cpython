@@ -57,6 +57,34 @@ exit:
     return return_value;
 }
 
+PyDoc_STRVAR(_overlapped_BytesAvailable__doc__,
+"BytesAvailable($module, handle, /)\n"
+"--\n"
+"\n"
+"Return how many bytes can be read from the socket without blocking.");
+
+#define _OVERLAPPED_BYTESAVAILABLE_METHODDEF    \
+    {"BytesAvailable", (PyCFunction)_overlapped_BytesAvailable, METH_O, _overlapped_BytesAvailable__doc__},
+
+static PyObject *
+_overlapped_BytesAvailable_impl(PyObject *module, HANDLE Socket);
+
+static PyObject *
+_overlapped_BytesAvailable(PyObject *module, PyObject *arg)
+{
+    PyObject *return_value = NULL;
+    HANDLE Socket;
+
+    Socket = PyLong_AsVoidPtr(arg);
+    if (!Socket && PyErr_Occurred()) {
+        goto exit;
+    }
+    return_value = _overlapped_BytesAvailable_impl(module, Socket);
+
+exit:
+    return return_value;
+}
+
 PyDoc_STRVAR(_overlapped_GetQueuedCompletionStatus__doc__,
 "GetQueuedCompletionStatus($module, port, msecs, /)\n"
 "--\n"
@@ -1243,4 +1271,4 @@ exit:
 
     return return_value;
 }
-/*[clinic end generated code: output=0ecaf45a09539599 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=7e331a2b4baee012 input=a9049054013a1b77]*/

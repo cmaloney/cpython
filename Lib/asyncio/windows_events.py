@@ -469,6 +469,29 @@ class IocpProactor:
 
         return self._register(ov, conn, self.finish_socket_func)
 
+    def recv_available(self, conn, nbytes):
+        """Wait for data, then read up to nbytes of what has arrived.
+
+        A zero-byte read holds no buffer while the peer is idle, and the
+        result is sized to the data instead of to nbytes.
+        """
+        if not isinstance(conn, socket.socket):
+            return self.recv(conn, nbytes)
+        self._register_with_iocp(conn)
+        ov = _overlapped.Overlapped(NULL)
+        try:
+            ov.WSARecv(conn.fileno(), 0, 0)
+        except BrokenPipeError:
+            return self._result(b'')
+
+        def finish_recv(trans, key, ov):
+            self.finish_socket_func(trans, key, ov)
+            # 0 bytes available after the wait means EOF: recv() returns b''.
+            n = _overlapped.BytesAvailable(conn.fileno())
+            return conn.recv(min(n, nbytes) or nbytes)
+
+        return self._register(ov, conn, finish_recv)
+
     def recv_into(self, conn, buf, flags=0):
         self._register_with_iocp(conn)
         ov = _overlapped.Overlapped(NULL)

@@ -313,8 +313,14 @@ class _ProactorReadPipeTransport(_ProactorBasePipeTransport,
             # a data loss issue caused by overlapped WSASend() cancellation.
 
             if not self._paused:
-                # reschedule a new read
-                self._read_fut = self._loop._proactor.recv(self._sock, self._read_size)
+                # reschedule a new read; after a short read, wait for data
+                # before allocating a buffer for it
+                proactor = self._loop._proactor
+                if self._read_size > self._buffer_size:
+                    self._read_fut = proactor.recv(self._sock, self._read_size)
+                else:
+                    self._read_fut = proactor.recv_available(
+                        self._sock, self._read_size)
         except ConnectionAbortedError as exc:
             if not self._closing:
                 self._fatal_error(exc, 'Fatal read error on pipe transport')

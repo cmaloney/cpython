@@ -53,12 +53,12 @@ class ProactorSocketTransportTests(test_utils.TestCase):
         test_utils.run_briefly(self.loop)
         self.assertIsNone(fut.result())
         self.protocol.connection_made(tr)
-        self.proactor.recv.assert_called_with(self.sock, self.buffer_size)
+        self.proactor.recv_available.assert_called_with(self.sock, self.buffer_size)
 
     def test_loop_reading(self):
         tr = self.socket_transport()
         tr._loop_reading()
-        self.loop._proactor.recv.assert_called_with(self.sock, self.buffer_size)
+        self.loop._proactor.recv_available.assert_called_with(self.sock, self.buffer_size)
         self.assertFalse(self.protocol.data_received.called)
         self.assertFalse(self.protocol.eof_received.called)
 
@@ -70,7 +70,7 @@ class ProactorSocketTransportTests(test_utils.TestCase):
         tr = self.socket_transport()
         tr._read_fut = res
         tr._loop_reading(res)
-        self.loop._proactor.recv.assert_called_with(self.sock, self.buffer_size)
+        self.loop._proactor.recv_available.assert_called_with(self.sock, self.buffer_size)
         self.protocol.data_received.assert_called_with(buf)
         # assert_called_with maps bytearray and bytes to the same thing so check manually
         # regression test for https://github.com/python/cpython/issues/99941
@@ -84,7 +84,7 @@ class ProactorSocketTransportTests(test_utils.TestCase):
             res.set_result(b'x' * nbytes)
             tr._read_fut = res
             tr._loop_reading(res)
-            return self.loop._proactor.recv.call_args.args[1]
+            return self.loop._proactor.method_calls[-1].args[1]
 
         self.assertEqual(read(self.buffer_size), self.buffer_size * 2)
         self.assertEqual(read(self.buffer_size * 2), tr.max_size)
@@ -101,12 +101,12 @@ class ProactorSocketTransportTests(test_utils.TestCase):
         tr.close = mock.Mock()
         tr._read_fut = res
         tr._loop_reading(res)
-        self.assertFalse(self.loop._proactor.recv.called)
+        self.assertFalse(self.loop._proactor.recv_available.called)
         self.assertTrue(self.protocol.eof_received.called)
         self.assertTrue(tr.close.called)
 
     def test_loop_reading_aborted(self):
-        err = self.loop._proactor.recv.side_effect = ConnectionAbortedError()
+        err = self.loop._proactor.recv_available.side_effect = ConnectionAbortedError()
 
         tr = self.socket_transport()
         tr._fatal_error = mock.Mock()
@@ -116,7 +116,7 @@ class ProactorSocketTransportTests(test_utils.TestCase):
                             'Fatal read error on pipe transport')
 
     def test_loop_reading_aborted_closing(self):
-        self.loop._proactor.recv.side_effect = ConnectionAbortedError()
+        self.loop._proactor.recv_available.side_effect = ConnectionAbortedError()
 
         tr = self.socket_transport()
         tr._closing = True
@@ -125,7 +125,7 @@ class ProactorSocketTransportTests(test_utils.TestCase):
         self.assertFalse(tr._fatal_error.called)
 
     def test_loop_reading_aborted_is_fatal(self):
-        self.loop._proactor.recv.side_effect = ConnectionAbortedError()
+        self.loop._proactor.recv_available.side_effect = ConnectionAbortedError()
         tr = self.socket_transport()
         tr._closing = False
         tr._fatal_error = mock.Mock()
@@ -133,7 +133,7 @@ class ProactorSocketTransportTests(test_utils.TestCase):
         self.assertTrue(tr._fatal_error.called)
 
     def test_loop_reading_conn_reset_lost(self):
-        err = self.loop._proactor.recv.side_effect = ConnectionResetError()
+        err = self.loop._proactor.recv_available.side_effect = ConnectionResetError()
 
         tr = self.socket_transport()
         tr._closing = False
@@ -144,7 +144,7 @@ class ProactorSocketTransportTests(test_utils.TestCase):
         tr._force_close.assert_called_with(err)
 
     def test_loop_reading_exception(self):
-        err = self.loop._proactor.recv.side_effect = (OSError())
+        err = self.loop._proactor.recv_available.side_effect = (OSError())
 
         tr = self.socket_transport()
         tr._fatal_error = mock.Mock()
@@ -427,7 +427,7 @@ class ProactorSocketTransportTests(test_utils.TestCase):
             f.set_result(reversed_msgs.pop())
             return f
 
-        self.loop._proactor.recv.side_effect = recv
+        self.loop._proactor.recv_available.side_effect = recv
         self.loop._run_once()
         self.assertFalse(tr._paused)
         self.assertTrue(tr.is_reading())

@@ -245,6 +245,27 @@ _overlapped_CreateIoCompletionPort_impl(PyObject *module, HANDLE FileHandle,
 }
 
 /*[clinic input]
+_overlapped.BytesAvailable
+
+    handle as Socket: HANDLE
+    /
+
+Return how many bytes can be read from the socket without blocking.
+[clinic start generated code]*/
+
+static PyObject *
+_overlapped_BytesAvailable_impl(PyObject *module, HANDLE Socket)
+/*[clinic end generated code: output=5040638f9c6aa50a input=653104870215f4dd]*/
+{
+    u_long n;
+
+    if (ioctlsocket((SOCKET)Socket, FIONREAD, &n) != 0) {
+        return SetFromWindowsErr(WSAGetLastError());
+    }
+    return PyLong_FromUnsignedLong(n);
+}
+
+/*[clinic input]
 _overlapped.GetQueuedCompletionStatus
 
     port as CompletionPort: HANDLE
@@ -2017,6 +2038,7 @@ static PyType_Spec overlapped_type_spec = {
 
 static PyMethodDef overlapped_functions[] = {
     _OVERLAPPED_CREATEIOCOMPLETIONPORT_METHODDEF
+    _OVERLAPPED_BYTESAVAILABLE_METHODDEF
     _OVERLAPPED_GETQUEUEDCOMPLETIONSTATUS_METHODDEF
     _OVERLAPPED_POSTQUEUEDCOMPLETIONSTATUS_METHODDEF
     _OVERLAPPED_FORMATMESSAGE_METHODDEF
