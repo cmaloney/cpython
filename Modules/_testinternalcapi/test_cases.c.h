@@ -13686,14 +13686,8 @@ JUMP_TO_LABEL(error);
             if (!_PyFrame_IsIncomplete(frame)) {
                 assert(stack_pointer == _PyFrame_GetStackPointer(frame));
                 _PyFrame_StackPointerValidate(frame);
-                PyFrameObject *f = _PyFrame_GetFrameObject(frame);
+                _PyErr_OweTraceback(tstate, frame);
                 _PyFrame_StackPointerInvalidate(frame);
-                if (f != NULL) {
-                    assert(stack_pointer == _PyFrame_GetStackPointer(frame));
-                    _PyFrame_StackPointerValidate(frame);
-                    PyTraceBack_Here(f);
-                    _PyFrame_StackPointerInvalidate(frame);
-                }
             }
             assert(stack_pointer == _PyFrame_GetStackPointer(frame));
             _PyFrame_StackPointerValidate(frame);

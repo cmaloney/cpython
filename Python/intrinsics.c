@@ -248,9 +248,10 @@ no_intrinsic2(PyThreadState* tstate, PyObject *unused1, PyObject *unused2)
 }
 
 static PyObject *
-prep_reraise_star(PyThreadState* unused, PyObject *orig, PyObject *excs)
+prep_reraise_star(PyThreadState* tstate, PyObject *orig, PyObject *excs)
 {
     assert(PyList_Check(excs));
+    _PyErr_FillIn(tstate, orig);  // its traceback is copied
     return _PyExc_PrepReraiseStar(orig, excs);
 }
 

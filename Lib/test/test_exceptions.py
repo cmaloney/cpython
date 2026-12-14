@@ -7,6 +7,7 @@ import unittest
 import pickle
 import weakref
 import errno
+import threading
 from codecs import BOM_UTF8
 from itertools import product
 from textwrap import dedent
@@ -19,6 +20,7 @@ from test.support import (captured_stderr, check_impl_detail,
                           force_not_colorized)
 from test.support.import_helper import import_module
 from test.support.os_helper import TESTFN, unlink
+from test.support import threading_helper
 from test.support.warnings_helper import check_warnings
 from test import support
 
@@ -2956,6 +2958,256 @@ class PEP626Tests(unittest.TestCase):
             with ExitFails():
                 1/0
         self.lineno_after_raise(after_with, 1, 1)
+
+class LazyContentsTests(unittest.TestCase):
+    # Parts of an exception (traceback entries, args) may be made only when
+    # something reads them. Whatever reads them must see the same result.
+
+    def tb_names(self, exc):
+        names = []
+        tb = exc.__traceback__
+        while tb is not None:
+            names.append(tb.tb_frame.f_code.co_name)
+            tb = tb.tb_next
+        return names
+
+    def test_traceback_read_later(self):
+        first = self.test_traceback_read_later.__code__.co_firstlineno
+        try:
+            {}[1]
+        except KeyError as e:
+            x = 1 + 1  # the frame moves on before the traceback is read
+            exc = e
+        self.assertEqual(exc.__traceback__.tb_lineno, first + 3)
+        self.assertEqual(self.tb_names(exc), ['test_traceback_read_later'])
+
+    def test_traceback_through_frames(self):
+        def inner():
+            raise ValueError
+        def middle():
+            try:
+                try:
+                    inner()
+                finally:
+                    pass
+            except TypeError:
+                pass
+        try:
+            middle()
+        except ValueError as e:
+            exc = e
+        self.assertEqual(self.tb_names(exc),
+                         ['test_traceback_through_frames', 'middle', 'inner'])
+
+    def test_traceback_reraise(self):
+        def f():
+            try:
+                raise KeyError
+            except KeyError as e:
+                raise e
+        try:
+            f()
+        except KeyError as e:
+            exc = e
+        self.assertEqual(self.tb_names(exc),
+                         ['test_traceback_reraise', 'f', 'f'])
+
+    def test_traceback_replaced(self):
+        try:
+            {}[1]
+        except KeyError as e:
+            e.__traceback__ = None
+            self.assertIsNone(e.__traceback__)
+            self.assertIs(e.with_traceback(None), e)
+            exc = e
+        self.assertIsNone(exc.__traceback__)
+
+    def test_with_exit(self):
+        seen = []
+        class CM:
+            def __enter__(self):
+                return self
+            def __exit__(self, typ, val, tb):
+                seen.append((typ, tb.tb_frame.f_code.co_name))
+                return True
+        with CM():
+            {}[1]
+        self.assertEqual(seen, [(KeyError, 'test_with_exit')])
+
+    def test_context(self):
+        try:
+            try:
+                {}[1]
+            except KeyError:
+                [][1]
+        except IndexError as e:
+            exc = e
+        self.assertIs(type(exc.__context__), KeyError)
+        self.assertEqual(self.tb_names(exc.__context__), ['test_context'])
+
+    def test_handled_across_yield(self):
+        def gen():
+            try:
+                {}[1]
+            except KeyError:
+                yield 1
+                yield sys.exception()
+        g = gen()
+        self.assertEqual(next(g), 1)
+        self.assertIsNone(sys.exception())
+        exc = next(g)
+        self.assertIs(type(exc), KeyError)
+        self.assertEqual(self.tb_names(exc), ['gen'])
+
+    @threading_helper.requires_working_threading()
+    def test_generator_finished_by_other_thread(self):
+        # The traceback entry this thread owes must not outlive the frame.
+        def gen():
+            try:
+                {}[1]
+            except KeyError:
+                yield 1
+            yield 2
+        for _ in range(20):
+            g = gen()
+            next(g)
+            def finish():
+                nonlocal g
+                list(g)
+                g = None
+            t = threading.Thread(target=finish)
+            t.start()
+            t.join()
+            try:
+                [][1]
+            except IndexError as e:
+                self.assertEqual(self.tb_names(e),
+                                 ['test_generator_finished_by_other_thread'])
+
+    @threading_helper.requires_working_threading()
+    def test_exception_seen_by_other_thread(self):
+        seen = []
+        def other(exc):
+            seen.append(self.tb_names(exc))
+        try:
+            {}[1]
+        except KeyError as e:
+            t = threading.Thread(target=other, args=(e,))
+            t.start()
+            t.join()
+        self.assertEqual(seen, [['test_exception_seen_by_other_thread']])
+
+    def test_async_for_end(self):
+        async def agen(n):
+            for i in range(n):
+                yield i
+        async def consume():
+            return [x async for x in agen(2)] + [x async for x in agen(0)]
+        coro = consume()
+        with self.assertRaises(StopIteration) as cm:
+            coro.send(None)
+        self.assertEqual(cm.exception.value, [0, 1])
+
+    def test_generator_stopiteration(self):
+        def gen():
+            next(iter(()))
+            yield
+        with self.assertRaises(RuntimeError) as cm:
+            next(gen())
+        self.assertIs(type(cm.exception.__cause__), StopIteration)
+
+    def test_attributeerror(self):
+        class A:
+            pass
+        a = A()
+        try:
+            a.spam
+        except AttributeError as e:
+            exc = e
+        self.assertEqual(exc.args, ("'A' object has no attribute 'spam'",))
+        self.assertEqual(str(exc), "'A' object has no attribute 'spam'")
+        self.assertEqual(exc.name, 'spam')
+        self.assertIs(exc.obj, a)
+        self.assertIsNone(getattr(a, 'eggs', None))
+        self.assertFalse(hasattr(a, 'eggs'))
+        for proto in range(pickle.HIGHEST_PROTOCOL + 1):
+            exc2 = pickle.loads(pickle.dumps(exc, proto))
+            self.assertEqual(exc2.args, exc.args)
+            self.assertEqual(exc2.name, 'spam')
+
+    def test_attributeerror_attributes_changed(self):
+        # The message is the one for the original name and object.
+        msg = "'object' object has no attribute 'spam'"
+        for name, value in [('name', 'eggs'), ('name', None), ('obj', 1)]:
+            with self.subTest(name=name, value=value):
+                try:
+                    object().spam
+                except AttributeError as e:
+                    setattr(e, name, value)
+                    self.assertEqual(getattr(e, name), value)
+                    self.assertEqual(str(e), msg)
+                    self.assertEqual(e.args, (msg,))
+        for name in 'name', 'obj':
+            with self.subTest(name=name):
+                try:
+                    object().spam
+                except AttributeError as e:
+                    delattr(e, name)
+                    self.assertIsNone(getattr(e, name))
+                    self.assertEqual(str(e), msg)
+
+    def missing_oserror(self):
+        name = TESTFN + '-missing'
+        try:
+            os.stat(name)
+        except OSError as e:
+            return name, e
+        self.fail('no OSError')
+
+    def test_oserror(self):
+        name, e = self.missing_oserror()
+        strerror = os.strerror(errno.ENOENT)
+        self.assertIs(type(e), FileNotFoundError)
+        self.assertEqual(e.errno, errno.ENOENT)
+        self.assertEqual(e.strerror, strerror)
+        self.assertEqual(e.args, (errno.ENOENT, strerror))
+        self.assertEqual(e.filename, name)
+        self.assertIsNone(e.filename2)
+        self.assertEqual(str(e), "[Errno %d] %s: %r"
+                         % (errno.ENOENT, strerror, name))
+        self.assertEqual(self.tb_names(e), ['missing_oserror'])
+        for proto in range(pickle.HIGHEST_PROTOCOL + 1):
+            e2 = pickle.loads(pickle.dumps(e, proto))
+            self.assertIs(type(e2), FileNotFoundError)
+            self.assertEqual(e2.args, e.args)
+            self.assertEqual(e2.filename, e.filename)
+
+    def test_oserror_attributes_changed(self):
+        strerror = os.strerror(errno.ENOENT)
+        _, e = self.missing_oserror()
+        e.strerror = 'gone'
+        self.assertEqual(e.strerror, 'gone')
+        self.assertEqual(e.args, (errno.ENOENT, strerror))
+        _, e = self.missing_oserror()
+        e.errno = 99
+        self.assertEqual(e.errno, 99)
+        self.assertEqual(e.strerror, strerror)
+        self.assertEqual(e.args, (errno.ENOENT, strerror))
+        _, e = self.missing_oserror()
+        del e.strerror
+        self.assertIsNone(e.strerror)
+
+    def test_oserror_two_filenames(self):
+        src = TESTFN + '-missing'
+        try:
+            os.rename(src, src + '2')
+        except OSError as e:
+            exc = e
+        self.assertIs(type(exc), FileNotFoundError)
+        self.assertEqual(exc.filename, src)
+        self.assertEqual(exc.filename2, src + '2')
+        self.assertIn(repr(src + '2'), str(exc))
+
 
 if __name__ == '__main__':
     unittest.main()

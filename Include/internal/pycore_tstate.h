@@ -48,6 +48,14 @@ typedef struct _PyThreadStateImpl {
     uintptr_t c_stack_init_base;
     uintptr_t c_stack_init_top;
 
+    // A traceback entry not made yet: owed_tb_exc, the exception being
+    // raised, propagated or handled in owed_tb_frame (still running) at
+    // instruction owed_tb_instr, gets the entry when something could see it.
+    // Borrowed; see _PyErr_OweTraceback() in pycore_pyerrors.h.
+    PyObject *owed_tb_exc;
+    struct _PyInterpreterFrame *owed_tb_frame;
+    _Py_CODEUNIT *owed_tb_instr;
+
     PyObject *asyncio_running_loop; // Strong reference
     PyObject *asyncio_running_task; // Strong reference
 

@@ -1288,7 +1288,8 @@ _PyObject_SetAttributeErrorContext(PyObject* v, PyObject* name)
         return 0;
     }
     // Intercept AttributeError exceptions and augment them to offer suggestions later.
-    PyObject *exc = PyErr_GetRaisedException();
+    PyThreadState *tstate = _PyThreadState_GET();
+    PyObject *exc = _PyErr_GetRaisedException(tstate);
     if (!PyErr_GivenExceptionMatches(exc, PyExc_AttributeError)) {
         goto restore;
     }
@@ -1304,7 +1305,7 @@ _PyObject_SetAttributeErrorContext(PyObject* v, PyObject* name)
         return 1;
     }
 restore:
-    PyErr_SetRaisedException(exc);
+    _PyErr_SetRaisedException(tstate, exc);
     return 0;
 }
 
@@ -1738,11 +1739,7 @@ _PyObject_GetMethod(PyObject *obj, PyObject *name, PyObject **method)
         return 0;
     }
 
-    PyErr_Format(PyExc_AttributeError,
-                 "'%.100s' object has no attribute '%U'",
-                 tp->tp_name, name);
-
-    _PyObject_SetAttributeErrorContext(obj, name);
+    _PyErr_SetNoAttribute(_PyThreadState_GET(), obj, name);
     return 0;
 }
 
@@ -1872,11 +1869,7 @@ _PyObject_GetMethodStackRef(PyThreadState *ts, _PyStackRef *self,
         return 0;
     }
 
-    PyErr_Format(PyExc_AttributeError,
-                 "'%.100s' object has no attribute '%U'",
-                 tp->tp_name, name);
-
-    _PyObject_SetAttributeErrorContext(obj, name);
+    _PyErr_SetNoAttribute(_PyThreadState_GET(), obj, name);
     assert(PyStackRef_IsNull(*method));
     PyStackRef_CLEAR(*self);
     return -1;
@@ -2009,11 +2002,7 @@ _PyObject_GenericGetAttrWithDict(PyObject *obj, PyObject *name,
     }
 
     if (!suppress) {
-        PyErr_Format(PyExc_AttributeError,
-                     "'%.100s' object has no attribute '%U'",
-                     tp->tp_name, name);
-
-        _PyObject_SetAttributeErrorContext(obj, name);
+        _PyErr_SetNoAttribute(tstate, obj, name);
     }
   done:
     _PyThreadState_PopCStackRef(tstate, &cref);

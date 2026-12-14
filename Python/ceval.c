@@ -2044,6 +2044,7 @@ _PyEval_FrameClearAndPop(PyThreadState *tstate, _PyInterpreterFrame * frame)
 {
     // By this point, tstate->current_frame is already set to the parent frame.
     _PyThreadState_UpdateLastProfiledFrame(tstate, frame, tstate->current_frame);
+    _PyErr_SettleTracebackOwedBy(tstate, frame);
 
     if (frame->owner == FRAME_OWNED_BY_THREAD) {
         clear_thread_frame(tstate, frame);
@@ -2288,6 +2289,8 @@ _PyEval_ExceptionGroupMatch(_PyInterpreterFrame *frame, PyObject* exc_value,
         return 0;
     }
     assert(PyExceptionInstance_Check(exc_value));
+    // Splitting an exception group copies its traceback.
+    _PyErr_FillIn(_PyThreadState_GET(), exc_value);
 
     if (PyErr_GivenExceptionMatches(exc_value, match_type)) {
         /* Full match of exc itself */

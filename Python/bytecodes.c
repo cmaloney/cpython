@@ -6442,10 +6442,8 @@ dummy_func(
             /* Log traceback info. */
             assert(frame->owner != FRAME_OWNED_BY_INTERPRETER);
             if (!_PyFrame_IsIncomplete(frame)) {
-                PyFrameObject *f = _PyFrame_GetFrameObject(frame);
-                if (f != NULL) {
-                    PyTraceBack_Here(f);
-                }
+                // The entry is made only if something can see it.
+                _PyErr_OweTraceback(tstate, frame);
             }
             _PyEval_MonitorRaise(tstate, frame, next_instr-1);
             goto exception_unwind;

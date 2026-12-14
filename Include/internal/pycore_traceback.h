@@ -36,6 +36,12 @@ extern void _Py_DumpHexadecimal(
     uintptr_t value,
     Py_ssize_t width);
 
+// Like _PyTraceBack_FromFrame(), at instruction index lasti.
+extern PyObject *_PyTraceBack_FromFrameAt(
+    PyObject *tb_next,
+    PyFrameObject *frame,
+    int lasti);
+
 // Exported for external JIT support
 PyAPI_FUNC(PyObject *) _PyTraceBack_FromFrame(
     PyObject *tb_next,

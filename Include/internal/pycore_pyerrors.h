@@ -8,6 +8,8 @@ extern "C" {
 #  error "this header requires Py_BUILD_CORE define"
 #endif
 
+#include "pycore_tstate.h"        // _PyThreadStateImpl
+
 
 /* Error handling definitions */
 
@@ -68,6 +70,71 @@ extern int _PyErr_SetModuleNotFoundError(PyObject *name);
 
 extern PyStatus _PyErr_InitTypes(PyInterpreterState *);
 extern void _PyErr_FiniTypes(PyInterpreterState *);
+
+
+/* Lazy exception contents.
+
+   The current and handled exceptions are always real exception instances
+   of their real class, so code that only checks or matches them is
+   unaffected. Some of their contents may be made only when read:
+
+   - The traceback entry of the frame an exception is raised in, or
+     propagates into, is owed until that frame exits, the thread detaches,
+     or the traceback is read (see _PyErr_OweTraceback()).
+   - Some exceptions make their args only when read (see
+     _PyException_EnsureArgs()).
+
+   Code reading these through the API (PyException_GetTraceback(), the
+   __traceback__ and args attributes, ...) sees no difference. Every API
+   that hands the current or handled exception to C code fills it in, since
+   C code may read its struct fields directly. */
+
+// Make the owed traceback entry, if any.
+// Exported for the copy of the interpreter in _testinternalcapi.
+PyAPI_FUNC(void) _PyErr_SettleTraceback(PyThreadState *tstate);
+
+// Called when the current exception is raised in, or propagates into, frame:
+// owe it frame's traceback entry instead of making it now.
+static inline void
+_PyErr_OweTraceback(PyThreadState *tstate, _PyInterpreterFrame *frame)
+{
+    _PyThreadStateImpl *ts = (_PyThreadStateImpl *)tstate;
+    if (ts->owed_tb_exc != NULL) {
+        _PyErr_SettleTraceback(tstate);
+    }
+    assert(tstate->current_exception != NULL);
+    ts->owed_tb_exc = tstate->current_exception;
+    ts->owed_tb_frame = frame;
+    ts->owed_tb_instr = frame->instr_ptr;
+#ifdef Py_GIL_DISABLED
+    // Other threads run at the same time and may see the exception.
+    _PyErr_SettleTraceback(tstate);
+#endif
+}
+
+// Called before frame is cleared.
+static inline void
+_PyErr_SettleTracebackOwedBy(PyThreadState *tstate, _PyInterpreterFrame *frame)
+{
+    if (((_PyThreadStateImpl *)tstate)->owed_tb_frame == frame) {
+        _PyErr_SettleTraceback(tstate);
+    }
+}
+
+// Fill in exc (traceback and args) before handing it to C code. Never fails.
+extern void _PyErr_FillIn(PyThreadState *tstate, PyObject *exc);
+// Make the args of exc if not made yet. -1 with an exception set on error.
+extern int _PyException_EnsureArgs(PyObject *exc);
+// Set AttributeError "'<type>' object has no attribute '<name>'", with its
+// name and obj attributes, making its message only when needed.
+extern void _PyErr_SetNoAttribute(PyThreadState *tstate, PyObject *obj,
+                                  PyObject *name);
+// Set the OSError subclass for errno code (not 0; filename not None), as
+// PyErr_SetFromErrnoWithFilenameObjects(PyExc_OSError, ...) would, making
+// its strerror and args only when needed. Not on Windows.
+extern void _PyErr_SetOSErrorFromErrno(PyThreadState *tstate, int code,
+                                       PyObject *filename,
+                                       PyObject *filename2);
 
 
 /* other API */

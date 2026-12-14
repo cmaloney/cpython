@@ -7,6 +7,7 @@
 #include "pycore_ceval.h"         // _Py_ReachedRecursionLimitWithMargin()
 #include "pycore_fileutils.h"     // _PyFile_Flush
 #include "pycore_initconfig.h"    // _PyStatus_ERR()
+#include "pycore_interpframe.h"   // _PyFrame_GetFrameObject()
 #include "pycore_pyerrors.h"      // _PyErr_Format()
 #include "pycore_pystate.h"       // _PyThreadState_GET()
 #include "pycore_runtime.h"       // _Py_ID()
@@ -517,7 +518,65 @@ PyObject *
 PyErr_GetRaisedException(void)
 {
     PyThreadState *tstate = _PyThreadState_GET();
-    return _PyErr_GetRaisedException(tstate);
+    PyObject *exc = _PyErr_GetRaisedException(tstate);
+    _PyErr_FillIn(tstate, exc);
+    return exc;
+}
+
+
+/* Lazy exception contents: see pycore_pyerrors.h.
+
+   When an exception is raised in, or propagates into, a frame, the
+   interpreter records the traceback entry that frame owes it instead of
+   making a frame object and a traceback object. Only the newest entry can
+   be owed. It is made ("settled") when its frame exits, when another entry
+   is owed, when the thread detaches (so no other thread can see an owed
+   entry), or when the traceback is read. If the exception is freed first,
+   the entry is never made. */
+
+Py_NO_INLINE void
+_PyErr_SettleTraceback(PyThreadState *tstate)
+{
+    _PyThreadStateImpl *ts = (_PyThreadStateImpl *)tstate;
+    PyBaseExceptionObject *exc = (PyBaseExceptionObject *)ts->owed_tb_exc;
+    if (exc == NULL) {
+        return;
+    }
+    ts->owed_tb_exc = NULL;
+    // On failure the current exception, if any, must survive.
+    PyObject *saved = _PyErr_GetRaisedException(tstate);
+    _PyInterpreterFrame *frame = ts->owed_tb_frame;
+    PyFrameObject *f = _PyFrame_GetFrameObject(frame);
+    PyObject *tb = NULL;
+    if (f != NULL) {
+        int lasti = (int)(ts->owed_tb_instr - _PyFrame_GetBytecode(frame));
+        tb = _PyTraceBack_FromFrameAt(exc->traceback, f, lasti);
+    }
+    if (tb != NULL) {
+        Py_XSETREF(exc->traceback, tb);
+    }
+    else {
+        _PyErr_Clear(tstate);  // Out of memory: no entry, then.
+    }
+    _PyErr_SetRaisedException(tstate, saved);
+}
+
+void
+_PyErr_FillIn(PyThreadState *tstate, PyObject *exc)
+{
+    if (exc == NULL || exc == Py_None) {
+        return;
+    }
+    if (((_PyThreadStateImpl *)tstate)->owed_tb_exc == exc) {
+        _PyErr_SettleTraceback(tstate);
+    }
+    if (((PyBaseExceptionObject *)exc)->args == NULL) {
+        PyObject *saved = _PyErr_GetRaisedException(tstate);
+        if (_PyException_EnsureArgs(exc) < 0) {
+            _PyErr_Clear(tstate);
+        }
+        _PyErr_SetRaisedException(tstate, saved);
+    }
 }
 
 void
@@ -541,6 +600,7 @@ void
 PyErr_Fetch(PyObject **p_type, PyObject **p_value, PyObject **p_traceback)
 {
     PyThreadState *tstate = _PyThreadState_GET();
+    _PyErr_FillIn(tstate, tstate->current_exception);
     _PyErr_Fetch(tstate, p_type, p_value, p_traceback);
 }
 
@@ -612,7 +672,9 @@ PyObject*
 PyErr_GetHandledException(void)
 {
     PyThreadState *tstate = _PyThreadState_GET();
-    return _PyErr_GetHandledException(tstate);
+    PyObject *exc = _PyErr_GetHandledException(tstate);
+    _PyErr_FillIn(tstate, exc);
+    return exc;
 }
 
 void
@@ -632,6 +694,7 @@ void
 PyErr_GetExcInfo(PyObject **p_type, PyObject **p_value, PyObject **p_traceback)
 {
     PyThreadState *tstate = _PyThreadState_GET();
+    _PyErr_FillIn(tstate, _PyErr_GetTopmostException(tstate)->exc_value);
     _PyErr_GetExcInfo(tstate, p_type, p_value, p_traceback);
 }
 
@@ -839,6 +902,11 @@ PyErr_SetFromErrnoWithFilenameObjects(PyObject *exc, PyObject *filenameObject, P
 #endif
 
 #ifndef MS_WINDOWS
+    if (i != 0 && exc == PyExc_OSError && filenameObject != Py_None) {
+        // strerror and args are made only when needed.
+        _PyErr_SetOSErrorFromErrno(tstate, i, filenameObject, filenameObject2);
+        return NULL;
+    }
     if (i != 0) {
         message = _Py_strerror(i);
     }

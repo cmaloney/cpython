@@ -9,11 +9,13 @@
 #include "pycore_abstract.h"      // _PyObject_RealIsSubclass()
 #include "pycore_ceval.h"         // _Py_EnterRecursiveCall
 #include "pycore_exceptions.h"    // struct _Py_exc_state
+#include "pycore_fileutils.h"     // _Py_strerror()
 #include "pycore_initconfig.h"
 #include "pycore_modsupport.h"    // _PyArg_NoKeywords()
 #include "pycore_moduleobject.h"  // _PyModule_CAST()
 #include "pycore_object.h"
 #include "pycore_pyerrors.h"      // struct _PyErr_SetRaisedException
+#include "pycore_pystate.h"       // _PyThreadState_GET()
 #include "pycore_tuple.h"         // _PyTuple_FromPair
 #include "pycore_unicodeobject.h" // _PyUnicode_Equal()
 
@@ -48,6 +50,183 @@ PyBaseExceptionObject_CAST(PyObject *exc)
 {
     assert(PyExceptionInstance_Check(exc));
     return (PyBaseExceptionObject *)exc;
+}
+
+/* The traceback entry owed to exc, if any, is made before its traceback
+   is read, and forgotten when it is replaced or exc is freed: see
+   _PyErr_OweTraceback(). */
+static inline void
+settle_owed_traceback(PyObject *exc)
+{
+    PyThreadState *tstate = _PyThreadState_GET();
+    if (((_PyThreadStateImpl *)tstate)->owed_tb_exc == exc) {
+        _PyErr_SettleTraceback(tstate);
+    }
+}
+
+static inline void
+drop_owed_traceback(PyObject *exc)
+{
+    _PyThreadStateImpl *ts = (_PyThreadStateImpl *)_PyThreadState_GET();
+    if (ts != NULL && ts->owed_tb_exc == exc) {
+        ts->owed_tb_exc = NULL;
+    }
+}
+
+/* Exceptions made by _PyErr_SetNoAttribute() and
+   _PyErr_SetOSErrorFromErrno() have no args until they are read. */
+static int
+ensure_args_lock_held(PyObject *op)
+{
+    PyBaseExceptionObject *self = (PyBaseExceptionObject *)op;
+    if (self->args != NULL) {
+        return 0;
+    }
+#ifndef MS_WINDOWS
+    if (PyObject_TypeCheck(op, (PyTypeObject *)PyExc_OSError)) {
+        // Made by _PyErr_SetOSErrorFromErrno(): (errno, strerror).
+        PyOSErrorObject *oe = (PyOSErrorObject *)op;
+        if (oe->myerrno == NULL || !PyLong_Check(oe->myerrno)) {
+            return 0;
+        }
+        if (oe->strerror == NULL) {
+            int code = PyLong_AsInt(oe->myerrno);
+            if (code == -1 && PyErr_Occurred()) {
+                return -1;
+            }
+            oe->strerror = _Py_strerror(code);
+            if (oe->strerror == NULL) {
+                return -1;
+            }
+        }
+        self->args = _PyTuple_FromPair(oe->myerrno, oe->strerror);
+        return self->args == NULL ? -1 : 0;
+    }
+#endif
+    if (!PyObject_TypeCheck(op, (PyTypeObject *)PyExc_AttributeError)) {
+        return 0;
+    }
+    PyAttributeErrorObject *ae = (PyAttributeErrorObject *)op;
+    if (ae->obj == NULL || ae->name == NULL) {
+        return 0;
+    }
+    PyObject *msg = PyUnicode_FromFormat(
+        "'%.100s' object has no attribute '%U'",
+        Py_TYPE(ae->obj)->tp_name, ae->name);
+    if (msg == NULL) {
+        return -1;
+    }
+    PyObject *args = PyTuple_Pack(1, msg);
+    Py_DECREF(msg);
+    if (args == NULL) {
+        return -1;
+    }
+    self->args = args;
+    return 0;
+}
+
+int
+_PyException_EnsureArgs(PyObject *op)
+{
+    if (FT_ATOMIC_LOAD_PTR_ACQUIRE(((PyBaseExceptionObject *)op)->args)) {
+        return 0;
+    }
+    int res;
+    Py_BEGIN_CRITICAL_SECTION(op);
+    res = ensure_args_lock_held(op);
+    Py_END_CRITICAL_SECTION();
+    return res;
+}
+
+/* Attributes that lazy args are made from: like _Py_T_OBJECT members,
+   except that args are made before the attribute changes. The closure is
+   the field's offset. */
+#define LAZY_FIELD(op, offset) (*(PyObject **)((char *)(op) + (Py_ssize_t)(offset)))
+
+static PyObject *
+lazy_field_get(PyObject *op, void *offset)
+{
+    PyObject *value = LAZY_FIELD(op, offset);
+    return Py_NewRef(value ? value : Py_None);
+}
+
+static PyObject *
+lazy_field_get_filled(PyObject *op, void *offset)
+{
+    if (_PyException_EnsureArgs(op) < 0) {
+        return NULL;
+    }
+    return lazy_field_get(op, offset);
+}
+
+static int
+lazy_field_set(PyObject *op, PyObject *value, void *offset)
+{
+    if (_PyException_EnsureArgs(op) < 0) {
+        return -1;
+    }
+    Py_XSETREF(LAZY_FIELD(op, offset), Py_XNewRef(value));
+    return 0;
+}
+
+#ifndef MS_WINDOWS
+void
+_PyErr_SetOSErrorFromErrno(PyThreadState *tstate, int code,
+                           PyObject *filename, PyObject *filename2)
+{
+    assert(code != 0);
+    PyObject *myerrno = PyLong_FromLong(code);
+    if (myerrno == NULL) {
+        return;
+    }
+    // As OSError_new(): the subclass for the error code.
+    PyTypeObject *type = (PyTypeObject *)PyExc_OSError;
+    struct _Py_exc_state *state = get_exc_state();
+    if (state->errnomap != NULL) {
+        PyObject *newtype = PyDict_GetItemWithError(state->errnomap, myerrno);
+        if (newtype != NULL) {
+            type = _PyType_CAST(newtype);
+        }
+        else if (_PyErr_Occurred(tstate)) {
+            Py_DECREF(myerrno);
+            return;
+        }
+    }
+    PyOSErrorObject *self = (PyOSErrorObject *)type->tp_alloc(type, 0);
+    if (self == NULL) {
+        Py_DECREF(myerrno);
+        return;
+    }
+    // As OSError_new() and oserror_init() would with the arguments
+    // (code, strerror(code), filename, 0, filename2), except that
+    // strerror and args are made when read. tp_alloc zeroed the rest.
+    self->written = -1;
+    self->myerrno = myerrno;
+    if (filename != NULL) {
+        self->filename = Py_NewRef(filename);
+        if (filename2 != NULL && filename2 != Py_None) {
+            self->filename2 = Py_NewRef(filename2);
+        }
+    }
+    _PyErr_SetObject(tstate, (PyObject *)type, (PyObject *)self);
+    Py_DECREF(self);
+}
+#endif
+
+void
+_PyErr_SetNoAttribute(PyThreadState *tstate, PyObject *obj, PyObject *name)
+{
+    PyTypeObject *type = (PyTypeObject *)PyExc_AttributeError;
+    PyAttributeErrorObject *self = (PyAttributeErrorObject *)type->tp_alloc(type, 0);
+    if (self == NULL) {
+        return;
+    }
+    // As BaseException_new() and AttributeError_init() would, except that
+    // args are made when read. tp_alloc zeroed the rest.
+    self->name = Py_NewRef(name);
+    self->obj = Py_NewRef(obj);
+    _PyErr_SetObject(tstate, (PyObject *)type, (PyObject *)self);
+    Py_DECREF(self);
 }
 
 /*
@@ -130,6 +309,7 @@ static int
 BaseException_clear(PyObject *op)
 {
     PyBaseExceptionObject *self = PyBaseExceptionObject_CAST(op);
+    drop_owed_traceback(op);
     Py_CLEAR(self->dict);
     Py_CLEAR(self->args);
     Py_CLEAR(self->notes);
@@ -173,6 +353,9 @@ static PyObject *
 BaseException_str_impl(PyBaseExceptionObject *self)
 /*[clinic end generated code: output=f9cf63c6d14a73fe input=cd946062d6786776]*/
 {
+    if (_PyException_EnsureArgs((PyObject *)self) < 0) {
+        return NULL;
+    }
     switch (PyTuple_GET_SIZE(self->args)) {
     case 0:
         return Py_GetConstant(Py_CONSTANT_EMPTY_STR);
@@ -192,6 +375,9 @@ static PyObject *
 BaseException_repr_impl(PyBaseExceptionObject *self)
 /*[clinic end generated code: output=c885549a153a6007 input=20941168ad0ab577]*/
 {
+    if (_PyException_EnsureArgs((PyObject *)self) < 0) {
+        return NULL;
+    }
     const char *name = _PyType_Name(Py_TYPE(self));
     if (PyTuple_GET_SIZE(self->args) == 1) {
         return PyUnicode_FromFormat("%s(%R)", name,
@@ -211,6 +397,9 @@ static PyObject *
 BaseException___reduce___impl(PyBaseExceptionObject *self)
 /*[clinic end generated code: output=af87c1247ef98748 input=283be5a10d9c964f]*/
 {
+    if (_PyException_EnsureArgs((PyObject *)self) < 0) {
+        return NULL;
+    }
     if (self->args && self->dict)
         return PyTuple_Pack(3, Py_TYPE(self), self->args, self->dict);
     else
@@ -334,6 +523,9 @@ static PyObject *
 BaseException_args_get_impl(PyBaseExceptionObject *self)
 /*[clinic end generated code: output=e02e34e35cf4d677 input=64282386e4d7822d]*/
 {
+    if (_PyException_EnsureArgs((PyObject *)self) < 0) {
+        return NULL;
+    }
     if (self->args == NULL) {
         Py_RETURN_NONE;
     }
@@ -368,6 +560,7 @@ static PyObject *
 BaseException___traceback___get_impl(PyBaseExceptionObject *self)
 /*[clinic end generated code: output=17cf874a52339398 input=a2277f0de62170cf]*/
 {
+    settle_owed_traceback((PyObject *)self);
     if (self->traceback == NULL) {
         Py_RETURN_NONE;
     }
@@ -386,6 +579,8 @@ BaseException___traceback___set_impl(PyBaseExceptionObject *self,
                                      PyObject *value)
 /*[clinic end generated code: output=a82c86d9f29f48f0 input=12676035676badad]*/
 {
+    // The new traceback replaces the entries so far, owed ones included.
+    drop_owed_traceback((PyObject *)self);
     if (PyTraceBack_Check(value)) {
         Py_XSETREF(self->traceback, Py_NewRef(value));
     }
@@ -496,6 +691,7 @@ PyObject *
 PyException_GetTraceback(PyObject *self)
 {
     PyObject *traceback;
+    settle_owed_traceback((PyObject *)self);
     Py_BEGIN_CRITICAL_SECTION(self);
     traceback = Py_XNewRef(PyBaseExceptionObject_CAST(self)->traceback);
     Py_END_CRITICAL_SECTION();
@@ -541,6 +737,8 @@ PyException_GetContext(PyObject *self)
     Py_BEGIN_CRITICAL_SECTION(self);
     context = Py_XNewRef(PyBaseExceptionObject_CAST(self)->context);
     Py_END_CRITICAL_SECTION();
+    // It may be the handled exception, not filled in yet.
+    _PyErr_FillIn(_PyThreadState_GET(), context);
     return context;
 }
 
@@ -558,7 +756,10 @@ PyException_GetArgs(PyObject *self)
 {
     PyObject *args;
     Py_BEGIN_CRITICAL_SECTION(self);
-    args = Py_NewRef(PyBaseExceptionObject_CAST(self)->args);
+    if (_PyException_EnsureArgs(self) < 0) {
+        PyErr_Clear();
+    }
+    args = Py_XNewRef(PyBaseExceptionObject_CAST(self)->args);
     Py_END_CRITICAL_SECTION();
     return args;
 }
@@ -2328,6 +2529,9 @@ OSError_str(PyObject *op)
 {
     PyOSErrorObject *self = PyOSErrorObject_CAST(op);
     PyObject *res;
+    if (_PyException_EnsureArgs(op) < 0) {
+        return NULL;
+    }
     /* Hold strong references: formatting may run arbitrary code
        which modifies the attributes. */
     PyObject *myerrno = Py_XNewRef(self->myerrno);
@@ -2397,6 +2601,9 @@ static PyObject *
 OSError_reduce(PyObject *op, PyObject *Py_UNUSED(ignored))
 {
     PyOSErrorObject *self = PyOSErrorObject_CAST(op);
+    if (_PyException_EnsureArgs(op) < 0) {
+        return NULL;
+    }
     PyObject *args = self->args;
     PyObject *res = NULL;
 
@@ -2466,10 +2673,6 @@ OSError_written_set(PyObject *op, PyObject *arg, void *context)
 }
 
 static PyMemberDef OSError_members[] = {
-    {"errno", _Py_T_OBJECT, offsetof(PyOSErrorObject, myerrno), 0,
-        PyDoc_STR("POSIX exception code")},
-    {"strerror", _Py_T_OBJECT, offsetof(PyOSErrorObject, strerror), 0,
-        PyDoc_STR("exception strerror")},
     {"filename", _Py_T_OBJECT, offsetof(PyOSErrorObject, filename), 0,
         PyDoc_STR("exception filename")},
     {"filename2", _Py_T_OBJECT, offsetof(PyOSErrorObject, filename2), 0,
@@ -2487,6 +2690,12 @@ static PyMethodDef OSError_methods[] = {
 };
 
 static PyGetSetDef OSError_getset[] = {
+    {"errno", lazy_field_get, lazy_field_set,
+        PyDoc_STR("POSIX exception code"),
+        (void *)offsetof(PyOSErrorObject, myerrno)},
+    {"strerror", lazy_field_get_filled, lazy_field_set,
+        PyDoc_STR("exception strerror"),
+        (void *)offsetof(PyOSErrorObject, strerror)},
     {"characters_written", OSError_written_get,
                            OSError_written_set, NULL},
     {NULL}
@@ -2710,6 +2919,10 @@ AttributeError_str(PyObject *op)
     PyObject *arg;  // borrowed ref
     PyObject *obj = NULL, *name = NULL;
 
+    if (_PyException_EnsureArgs(op) < 0) {
+        return NULL;
+    }
+
      /* .name and .obj are set automatically when attribute lookup fails, so
         synthesize a more informative message from them when the caller
         didn't supply a meaningful one of their own -- that is, when args is
@@ -2776,6 +2989,9 @@ static PyObject *
 AttributeError_getstate(PyObject *op, PyObject *Py_UNUSED(ignored))
 {
     PyAttributeErrorObject *self = PyAttributeErrorObject_CAST(op);
+    if (_PyException_EnsureArgs(op) < 0) {
+        return NULL;
+    }
     PyObject *dict = self->dict;
     if (self->name || self->args) {
         dict = dict ? PyDict_Copy(dict) : PyDict_New();
@@ -2815,9 +3031,11 @@ AttributeError_reduce(PyObject *op, PyObject *Py_UNUSED(ignored))
     return return_value;
 }
 
-static PyMemberDef AttributeError_members[] = {
-    {"name", _Py_T_OBJECT, offsetof(PyAttributeErrorObject, name), 0, PyDoc_STR("attribute name")},
-    {"obj", _Py_T_OBJECT, offsetof(PyAttributeErrorObject, obj), 0, PyDoc_STR("object")},
+static PyGetSetDef AttributeError_getset[] = {
+    {"name", lazy_field_get, lazy_field_set, PyDoc_STR("attribute name"),
+        (void *)offsetof(PyAttributeErrorObject, name)},
+    {"obj", lazy_field_get, lazy_field_set, PyDoc_STR("object"),
+        (void *)offsetof(PyAttributeErrorObject, obj)},
     {NULL}  /* Sentinel */
 };
 
@@ -2829,8 +3047,8 @@ static PyMethodDef AttributeError_methods[] = {
 
 ComplexExtendsException(PyExc_Exception, AttributeError,
                         AttributeError, 0,
-                        AttributeError_methods, AttributeError_members,
-                        0, AttributeError_str, 0, "Attribute not found.");
+                        AttributeError_methods, 0,
+                        AttributeError_getset, AttributeError_str, 0, "Attribute not found.");
 
 /*
  *    SyntaxError extends Exception
