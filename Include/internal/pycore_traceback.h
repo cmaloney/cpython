@@ -41,6 +41,12 @@ PyAPI_FUNC(PyObject *) _PyTraceBack_FromFrame(
     PyObject *tb_next,
     PyFrameObject *frame);
 
+// Like _PyTraceBack_FromFrame(), at instruction index lasti.
+extern PyObject *_PyTraceBack_FromFrameAt(
+    PyObject *tb_next,
+    PyFrameObject *frame,
+    int lasti);
+
 #define EXCEPTION_TB_HEADER "Traceback (most recent call last):\n"
 #define EXCEPTION_GROUP_TB_HEADER "Exception Group Traceback (most recent call last):\n"
 

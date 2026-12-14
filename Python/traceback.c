@@ -312,6 +312,15 @@ _PyTraceBack_FromFrame(PyObject *tb_next, PyFrameObject *frame)
 }
 
 
+PyObject*
+_PyTraceBack_FromFrameAt(PyObject *tb_next, PyFrameObject *frame, int lasti)
+{
+    assert(tb_next == NULL || PyTraceBack_Check(tb_next));
+    assert(frame != NULL);
+    int addr = lasti * sizeof(_Py_CODEUNIT);
+    return tb_create_raw((PyTracebackObject *)tb_next, frame, addr, -1);
+}
+
 int
 PyTraceBack_Here(PyFrameObject *frame)
 {

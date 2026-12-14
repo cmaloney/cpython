@@ -6,7 +6,9 @@
 #include "pycore_call.h"          // _PyObject_CallNoArgs()
 #include "pycore_ceval.h"         // _Py_ReachedRecursionLimitWithMargin()
 #include "pycore_fileutils.h"     // _PyFile_Flush
+#include "pycore_freelist.h"      // _Py_FREELIST_POP()
 #include "pycore_initconfig.h"    // _PyStatus_ERR()
+#include "pycore_interpframe.h"   // _PyFrame_GetFrameObject()
 #include "pycore_pyerrors.h"      // _PyErr_Format()
 #include "pycore_pystate.h"       // _PyThreadState_GET()
 #include "pycore_runtime.h"       // _Py_ID()
@@ -125,8 +127,176 @@ _PyErr_GetTopmostException(PyThreadState *tstate)
         exc_info = exc_info->previous_item;
     }
     assert(!Py_IsNone(exc_info->exc_value));
+    PyObject *exc = exc_info->exc_value;
+    if (exc != NULL && _PyPendingException_Check(exc)) {
+        // Callers expect an instance: make it, here for good.
+        exc_info->exc_value = _PyErr_Materialize(_PyThreadState_GET(), exc);
+        Py_DECREF(exc);
+    }
     return exc_info;
 }
+
+
+/* Pending exceptions: see pycore_pyerrors.h. */
+
+int
+_PyErr_CanDefer(PyObject *cls)
+{
+    if (!PyExceptionClass_Check(cls) || !Py_IS_TYPE(cls, &PyType_Type)) {
+        return 0;
+    }
+    // The nearest builtin base makes the instance; a class defined in
+    // Python must not override __new__ or __init__.
+    PyTypeObject *tp = (PyTypeObject *)cls;
+    PyTypeObject *base = tp;
+    while (base != NULL && (base->tp_flags & Py_TPFLAGS_HEAPTYPE)) {
+        base = base->tp_base;
+    }
+    return (base != NULL
+            && (base->tp_flags & _Py_TPFLAGS_STATIC_BUILTIN)
+            && tp->tp_new == base->tp_new
+            && tp->tp_init == base->tp_init);
+}
+
+int
+_PyErr_SetPending(PyThreadState *tstate, PyObject *cls)
+{
+    assert(_PyErr_CanDefer(cls));
+    // The handled exception becomes __context__ when the instance is made.
+    // Made now if pending too, so that only the newest exception can owe a
+    // traceback entry to a running frame.
+    PyObject *context = _PyErr_GetTopmostException(tstate)->exc_value;
+    _PyPendingException *p = _Py_FREELIST_POP(_PyPendingException, pending_exceptions);
+    if (p == NULL) {
+        p = PyObject_New(_PyPendingException, &_PyPendingException_Type);
+        if (p == NULL) {
+            return -1;
+        }
+    }
+    p->type = Py_NewRef(cls);
+    p->context = Py_XNewRef(context);
+    p->traceback = NULL;
+    p->frame = NULL;
+    p->lasti = -1;
+    p->materialized = NULL;
+    _PyErr_SetRaisedException(tstate, (PyObject *)p);
+    return 0;
+}
+
+static void
+pending_add_owed_entry(_PyPendingException *p)
+{
+    // The owed frame is still running, so its frame object can be made.
+    assert(p->frame != NULL);
+    PyFrameObject *f = _PyFrame_GetFrameObject(p->frame);
+    if (f != NULL) {
+        PyObject *tb = _PyTraceBack_FromFrameAt(p->traceback, f, p->lasti);
+        if (tb != NULL) {
+            Py_XSETREF(p->traceback, tb);
+        }
+    }
+    p->frame = NULL;
+}
+
+PyObject *
+_PyErr_Materialize(PyThreadState *tstate, PyObject *exc)
+{
+    if (exc == NULL || !_PyPendingException_Check(exc)) {
+        return Py_XNewRef(exc);
+    }
+    _PyPendingException *p = (_PyPendingException *)exc;
+    if (p->materialized != NULL) {
+        return Py_NewRef(p->materialized);
+    }
+    // No exception may be set while cls() runs.
+    PyObject *saved = _PyErr_GetRaisedExceptionMaybePending(tstate);
+    PyObject *inst = _PyObject_CallNoArgs(p->type);
+    if (inst == NULL) {
+        inst = _PyErr_GetRaisedException(tstate);  // MemoryError
+        assert(inst != NULL && PyExceptionInstance_Check(inst));
+    }
+    else {
+        assert(PyExceptionInstance_Check(inst));
+        if (p->frame != NULL) {
+            pending_add_owed_entry(p);
+        }
+        if (_PyErr_Occurred(tstate)) {
+            _PyErr_Clear(tstate);  // no traceback entry, then
+        }
+        if (p->traceback != NULL) {
+            PyException_SetTraceback(inst, p->traceback);
+        }
+        if (p->context != NULL && p->context != inst) {
+            PyException_SetContext(inst, Py_NewRef(p->context));
+        }
+    }
+    p->materialized = Py_NewRef(inst);
+    p->frame = NULL;
+    // From now on they belong to the instance alone.
+    Py_CLEAR(p->context);
+    Py_CLEAR(p->traceback);
+    assert(!_PyErr_Occurred(tstate));
+    tstate->current_exception = saved;
+    return inst;
+}
+
+void
+_PyErr_MaterializeCurrent(PyThreadState *tstate)
+{
+    PyObject *exc = tstate->current_exception;
+    if (exc != NULL && _PyPendingException_Check(exc)) {
+        tstate->current_exception = _PyErr_Materialize(tstate, exc);
+        Py_DECREF(exc);
+    }
+}
+
+void
+_PyErr_PendingRaisedIn(PyThreadState *tstate, _PyInterpreterFrame *frame)
+{
+    _PyPendingException *p = (_PyPendingException *)tstate->current_exception;
+    assert(_PyPendingException_Check(p) && p->materialized == NULL);
+    if (p->frame != NULL && p->frame != frame) {
+        pending_add_owed_entry(p);
+    }
+    p->frame = frame;
+    p->lasti = _PyInterpreterFrame_LASTI(frame);
+}
+
+void
+_PyErr_PendingFrameExit(PyThreadState *tstate, _PyInterpreterFrame *frame)
+{
+    PyObject *exc = tstate->current_exception;
+    if (exc != NULL && _PyPendingException_Check(exc)) {
+        _PyPendingException *p = (_PyPendingException *)exc;
+        if (p->frame == frame) {
+            PyObject *saved = _PyErr_GetRaisedExceptionMaybePending(tstate);
+            pending_add_owed_entry(p);
+            if (_PyErr_Occurred(tstate)) {
+                _PyErr_Clear(tstate);
+            }
+            tstate->current_exception = saved;
+        }
+    }
+}
+
+static void
+pending_dealloc(PyObject *op)
+{
+    _PyPendingException *p = (_PyPendingException *)op;
+    Py_CLEAR(p->type);
+    Py_CLEAR(p->context);
+    Py_CLEAR(p->traceback);
+    Py_CLEAR(p->materialized);
+    _Py_FREELIST_FREE(pending_exceptions, p, PyObject_Free);
+}
+
+PyTypeObject _PyPendingException_Type = {
+    PyVarObject_HEAD_INIT(&PyType_Type, 0)
+    .tp_name = "pending_exception",
+    .tp_basicsize = sizeof(_PyPendingException),
+    .tp_dealloc = pending_dealloc,
+    .tp_flags = Py_TPFLAGS_DEFAULT,
+};
 
 static PyObject *
 get_normalization_failure_note(PyThreadState *tstate, PyObject *exception, PyObject *value)
@@ -510,6 +680,11 @@ PyObject *
 _PyErr_GetRaisedException(PyThreadState *tstate) {
     PyObject *exc = tstate->current_exception;
     tstate->current_exception = NULL;
+    if (exc != NULL && _PyPendingException_Check(exc)) {
+        PyObject *inst = _PyErr_Materialize(tstate, exc);
+        Py_DECREF(exc);
+        exc = inst;
+    }
     return exc;
 }
 

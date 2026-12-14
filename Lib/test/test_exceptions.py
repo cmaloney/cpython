@@ -2957,5 +2957,101 @@ class PEP626Tests(unittest.TestCase):
                 1/0
         self.lineno_after_raise(after_with, 1, 1)
 
+class RaiseClassTests(unittest.TestCase):
+    # "raise Cls" may postpone creating the instance until something needs
+    # it.  Whatever observes the exception must see the same result.
+
+    def test_bound_name(self):
+        try:
+            raise KeyError
+        except KeyError as e:
+            exc = e
+        self.assertIs(type(exc), KeyError)
+        self.assertEqual(exc.args, ())
+        self.assertIsNone(exc.__context__)
+        self.assertEqual(exc.__traceback__.tb_lineno,
+                         self.test_bound_name.__code__.co_firstlineno + 2)
+
+    def test_sys_exception(self):
+        try:
+            raise KeyError
+        except KeyError:
+            exc = sys.exception()
+        self.assertIs(type(exc), KeyError)
+        self.assertIsNone(sys.exception())
+
+    def test_traceback_through_frames(self):
+        def inner():
+            raise ValueError
+        def middle():
+            try:
+                try:
+                    inner()
+                finally:
+                    pass
+            except TypeError:
+                pass
+        try:
+            middle()
+        except ValueError as e:
+            exc = e
+        names = []
+        tb = exc.__traceback__
+        while tb is not None:
+            names.append(tb.tb_frame.f_code.co_name)
+            tb = tb.tb_next
+        self.assertEqual(names,
+                         ['test_traceback_through_frames', 'middle', 'inner'])
+
+    def test_context(self):
+        try:
+            raise TypeError
+        except TypeError:
+            try:
+                raise KeyError
+            except KeyError as e:
+                exc = e
+        self.assertIs(type(exc.__context__), TypeError)
+
+    def test_bare_reraise(self):
+        def f():
+            try:
+                raise KeyError
+            except KeyError:
+                raise
+        with self.assertRaises(KeyError) as cm:
+            f()
+        self.assertIs(type(cm.exception), KeyError)
+
+    def test_subclasses(self):
+        calls = []
+        class WithInit(Exception):
+            def __init__(self):
+                calls.append(1)
+                super().__init__()
+        class Plain(LookupError):
+            pass
+        for cls in Plain, WithInit:
+            try:
+                raise cls
+            except cls:
+                pass
+        self.assertEqual(calls, [1])
+        try:
+            raise Plain
+        except LookupError as e:
+            self.assertIs(type(e), Plain)
+
+    def test_caught_by_c_code(self):
+        class It:
+            def __iter__(self):
+                return self
+            def __next__(self):
+                raise StopIteration
+        self.assertEqual(list(It()), [])
+        self.assertIsNone(next(It(), None))
+        self.assertIsNone(sys.exception())
+
+
 if __name__ == '__main__':
     unittest.main()

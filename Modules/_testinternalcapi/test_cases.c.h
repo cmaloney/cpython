@@ -5065,9 +5065,13 @@
             _PyStackRef match;
             match_type_st = stack_pointer[-1];
             exc_value_st = stack_pointer[-2];
-            PyObject *exc_value = PyStackRef_AsPyObjectBorrow(exc_value_st);
-            PyObject *match_type = PyStackRef_AsPyObjectBorrow(match_type_st);
             _PyFrame_SetStackPointer(frame, stack_pointer);
+            _PyFrame_StackPointerValidate(frame);
+            PyObject *exc_value = _PyEval_BorrowInstance(tstate,
+                PyStackRef_AsPyObjectBorrow(exc_value_st));
+            _PyFrame_StackPointerInvalidate(frame);
+            PyObject *match_type = PyStackRef_AsPyObjectBorrow(match_type_st);
+            assert(stack_pointer == _PyFrame_GetStackPointer(frame));
             _PyFrame_StackPointerValidate(frame);
             int err = _PyEval_CheckExceptStarTypeValid(tstate, match_type);
             _PyFrame_StackPointerInvalidate(frame);
@@ -5145,12 +5149,13 @@
             INSTRUCTION_STATS(CHECK_EXC_MATCH);
             _PyStackRef left;
             _PyStackRef right;
+            _PyStackRef left_out;
             _PyStackRef b;
             right = stack_pointer[-1];
             left = stack_pointer[-2];
             PyObject *left_o = PyStackRef_AsPyObjectBorrow(left);
             PyObject *right_o = PyStackRef_AsPyObjectBorrow(right);
-            assert(PyExceptionInstance_Check(left_o));
+            assert(PyExceptionInstance_Check(left_o) || _PyPendingException_Check(left_o));
             _PyFrame_SetStackPointer(frame, stack_pointer);
             _PyFrame_StackPointerValidate(frame);
             int err = _PyEval_CheckExceptTypeValid(tstate, right_o);
@@ -5160,7 +5165,7 @@
             }
             assert(stack_pointer == _PyFrame_GetStackPointer(frame));
             _PyFrame_StackPointerValidate(frame);
-            int res = PyErr_GivenExceptionMatches(left_o, right_o);
+            int res = PyErr_GivenExceptionMatches(_PyErr_ExceptionType(left_o), right_o);
             _PyFrame_StackPointerInvalidate(frame);
             stack_pointer += -1;
             ASSERT_WITHIN_STACK_BOUNDS(__FILE__, __LINE__);
@@ -5168,9 +5173,28 @@
             _PyFrame_StackPointerValidate(frame);
             PyStackRef_CLOSE(right);
             _PyFrame_StackPointerInvalidate(frame);
+            if (res && _PyPendingException_Check(left_o)
+                && !_PyEval_ExceptClauseDropsException(frame->instr_ptr)) {
+                assert(stack_pointer == _PyFrame_GetStackPointer(frame));
+                _PyFrame_StackPointerValidate(frame);
+                PyObject *inst = _PyErr_Materialize(tstate, left_o);
+                _PyFrame_StackPointerInvalidate(frame);
+                stack_pointer += -1;
+                ASSERT_WITHIN_STACK_BOUNDS(__FILE__, __LINE__);
+                _PyFrame_SetStackPointer(frame, stack_pointer);
+                _PyFrame_StackPointerValidate(frame);
+                PyStackRef_CLOSE(left);
+                _PyFrame_StackPointerInvalidate(frame);
+                left_out = PyStackRef_FromPyObjectSteal(inst);
+            }
+            else {
+                left_out = left;
+                stack_pointer += -1;
+            }
             b = res ? PyStackRef_True : PyStackRef_False;
-            stack_pointer[0] = b;
-            stack_pointer += 1;
+            stack_pointer[0] = left_out;
+            stack_pointer[1] = b;
+            stack_pointer += 2;
             ASSERT_WITHIN_STACK_BOUNDS(__FILE__, __LINE__);
             DISPATCH();
         }
@@ -11134,7 +11158,8 @@
             else {
                 prev_exc = PyStackRef_None;
             }
-            assert(PyStackRef_ExceptionInstanceCheck(exc));
+            assert(PyStackRef_ExceptionInstanceCheck(exc) ||
+                   _PyPendingException_Check(PyStackRef_AsPyObjectBorrow(exc)));
             exc_info->exc_value = PyStackRef_AsPyObjectNew(exc);
             new_exc = exc;
             stack_pointer[-1] = prev_exc;
@@ -11213,7 +11238,7 @@
             if (oparg) {
                 frame->instr_ptr = _PyFrame_GetBytecode(frame) + PyStackRef_UntagInt(values[0]);
             }
-            assert(exc && PyExceptionInstance_Check(exc));
+            assert(exc && (PyExceptionInstance_Check(exc) || _PyPendingException_Check(exc)));
             stack_pointer += -1;
             ASSERT_WITHIN_STACK_BOUNDS(__FILE__, __LINE__);
             _PyFrame_SetStackPointer(frame, stack_pointer);
@@ -13529,7 +13554,10 @@
             exit_self = stack_pointer[-4];
             exit_func = stack_pointer[-5];
             PyObject *exc, *tb;
-            PyObject *val_o = PyStackRef_AsPyObjectBorrow(val);
+            _PyFrame_SetStackPointer(frame, stack_pointer);
+            _PyFrame_StackPointerValidate(frame);
+            PyObject *val_o = _PyEval_BorrowInstance(tstate, PyStackRef_AsPyObjectBorrow(val));
+            _PyFrame_StackPointerInvalidate(frame);
             PyObject *exit_func_o = PyStackRef_AsPyObjectBorrow(exit_func);
             assert(val_o && PyExceptionInstance_Check(val_o));
             exc = PyExceptionInstance_Class(val_o);
@@ -13543,7 +13571,7 @@
             {
                 PyObject *stack[5] = {NULL, PyStackRef_AsPyObjectBorrow(exit_self), exc, val_o, tb};
                 int has_self = !PyStackRef_IsNull(exit_self);
-                _PyFrame_SetStackPointer(frame, stack_pointer);
+                assert(stack_pointer == _PyFrame_GetStackPointer(frame));
                 _PyFrame_StackPointerValidate(frame);
                 res_o = PyObject_Vectorcall(exit_func_o, stack + 2 - has_self,
                     (3 + has_self) | PY_VECTORCALL_ARGUMENTS_OFFSET, NULL);
@@ -13684,15 +13712,25 @@ JUMP_TO_LABEL(error);
             _PyFrame_StackPointerInvalidate(frame);
             assert(frame->owner != FRAME_OWNED_BY_INTERPRETER);
             if (!_PyFrame_IsIncomplete(frame)) {
-                assert(stack_pointer == _PyFrame_GetStackPointer(frame));
-                _PyFrame_StackPointerValidate(frame);
-                PyFrameObject *f = _PyFrame_GetFrameObject(frame);
-                _PyFrame_StackPointerInvalidate(frame);
-                if (f != NULL) {
+                PyObject *exc = tstate->current_exception;
+                if (_PyPendingException_Check(exc)
+                    && ((_PyPendingException *)exc)->materialized == NULL) {
                     assert(stack_pointer == _PyFrame_GetStackPointer(frame));
                     _PyFrame_StackPointerValidate(frame);
-                    PyTraceBack_Here(f);
+                    _PyErr_PendingRaisedIn(tstate, frame);
                     _PyFrame_StackPointerInvalidate(frame);
+                }
+                else {
+                    assert(stack_pointer == _PyFrame_GetStackPointer(frame));
+                    _PyFrame_StackPointerValidate(frame);
+                    PyFrameObject *f = _PyFrame_GetFrameObject(frame);
+                    _PyFrame_StackPointerInvalidate(frame);
+                    if (f != NULL) {
+                        assert(stack_pointer == _PyFrame_GetStackPointer(frame));
+                        _PyFrame_StackPointerValidate(frame);
+                        PyTraceBack_Here(f);
+                        _PyFrame_StackPointerInvalidate(frame);
+                    }
                 }
             }
             assert(stack_pointer == _PyFrame_GetStackPointer(frame));
@@ -13732,7 +13770,14 @@ JUMP_TO_LABEL(error);
                 _PyStackRef lasti = PyStackRef_TagInt(frame_lasti);
                 _PyFrame_StackPush(frame, lasti);
             }
-            PyObject *exc = _PyErr_GetRaisedException(tstate);
+            PyObject *exc = _PyErr_GetRaisedExceptionMaybePending(tstate);
+            if (_PyPendingException_Check(exc)
+                && (frame->owner != FRAME_OWNED_BY_THREAD
+                    || !no_tools_for_local_event(tstate, frame, PY_MONITORING_EVENT_EXCEPTION_HANDLED))) {
+                PyObject *inst = _PyErr_Materialize(tstate, exc);
+                Py_DECREF(exc);
+                exc = inst;
+            }
             _PyFrame_StackPush(frame, PyStackRef_FromPyObjectSteal(exc));
             next_instr = _PyFrame_GetBytecode(frame) + handler;
             int err = monitor_handled(tstate, frame, next_instr, exc);
@@ -13764,11 +13809,13 @@ JUMP_TO_LABEL(error);
             assert(_PyErr_Occurred(tstate));
             _Py_LeaveRecursiveCallPy(tstate);
             assert(frame->owner != FRAME_OWNED_BY_INTERPRETER);
+            _PyErr_PendingFrameExit(tstate, frame);
             _PyInterpreterFrame *dying = frame;
             frame = tstate->current_frame = dying->previous;
             _PyEval_FrameClearAndPop(tstate, dying);
             frame->return_offset = 0;
             if (frame->owner == FRAME_OWNED_BY_INTERPRETER) {
+                _PyErr_MaterializeCurrent(tstate);
                 tstate->current_frame = frame->previous;
                 #if !_Py_TAIL_CALL_INTERP
                 assert(frame == &entry.frame);

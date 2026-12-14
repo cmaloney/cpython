@@ -380,6 +380,30 @@ no_tools_for_local_event(PyThreadState *tstate, _PyInterpreterFrame *frame, int 
     }
 }
 
+/* After "CHECK_EXC_MATCH" of "except E:" (no "as name") the compiler emits
+   POP_JUMP_IF_FALSE; NOT_TAKEN; POP_TOP: the exception is dropped. */
+static inline int
+_PyEval_ExceptClauseDropsException(_Py_CODEUNIT *check_instr)
+{
+    _Py_CODEUNIT *next = check_instr + 1;
+    return (next[0].op.code == POP_JUMP_IF_FALSE
+            && next[1 + _PyOpcode_Caches[POP_JUMP_IF_FALSE]].op.code == NOT_TAKEN
+            && next[2 + _PyOpcode_Caches[POP_JUMP_IF_FALSE]].op.code == POP_TOP);
+}
+
+/* The instance for an exception on the value stack: a pending exception
+   there keeps the instance alive. */
+static inline PyObject *
+_PyEval_BorrowInstance(PyThreadState *tstate, PyObject *exc)
+{
+    if (_PyPendingException_Check(exc)) {
+        PyObject *inst = _PyErr_Materialize(tstate, exc);
+        Py_DECREF(inst);  // ((_PyPendingException *)exc)->materialized holds it
+        return inst;
+    }
+    return exc;
+}
+
 static int
 monitor_handled(PyThreadState *tstate,
                 _PyInterpreterFrame *frame,
@@ -542,6 +566,12 @@ do_raise(PyThreadState *tstate, PyObject *exc, PyObject *cause)
        raise <type> */
 
     if (PyExceptionClass_Check(exc)) {
+        if (cause == NULL && _PyErr_CanDefer(exc)) {
+            // Make the instance only if something needs it.
+            (void)_PyErr_SetPending(tstate, exc);
+            Py_DECREF(exc);
+            return 0;
+        }
         type = exc;
         value = _PyObject_CallNoArgs(exc);
         if (value == NULL)

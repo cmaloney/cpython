@@ -3447,8 +3447,11 @@
         }
 
         case _CHECK_EXC_MATCH: {
+            JitOptRef left_out;
             JitOptRef b;
+            left_out = sym_new_not_null(ctx);
             b = sym_new_not_null(ctx);
+            stack_pointer[-2] = left_out;
             stack_pointer[-1] = b;
             break;
         }

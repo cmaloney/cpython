@@ -6633,7 +6633,7 @@ int _PyUop_num_popped(int opcode, int oparg)
         case _CHECK_EG_MATCH:
             return 2;
         case _CHECK_EXC_MATCH:
-            return 1;
+            return 2;
         case _IMPORT_NAME:
             return 2;
         case _IMPORT_FROM:

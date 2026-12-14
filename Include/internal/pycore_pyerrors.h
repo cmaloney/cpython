@@ -70,6 +70,75 @@ extern PyStatus _PyErr_InitTypes(PyInterpreterState *);
 extern void _PyErr_FiniTypes(PyInterpreterState *);
 
 
+/* Pending exceptions.
+
+   Inside the interpreter, "raise Cls" may record a pending exception
+   instead of calling Cls(): an object that stands for the instance until
+   something needs the instance itself. A pending exception may sit where
+   an exception instance would (tstate->current_exception, a handled
+   exception in tstate->exc_info, the value stack of the frame that handles
+   it), but never leaves the interpreter: everything that hands the
+   exception to other code materializes it first. */
+
+typedef struct {
+    PyObject_HEAD
+    PyObject *type;          // The exception class.
+    PyObject *context;       // The handled exception when raised, or NULL.
+    PyObject *traceback;     // Traceback entries made so far, or NULL.
+    // The frame whose traceback entry is still owed, and its instruction.
+    // Always the outermost frame the exception has reached, still running.
+    struct _PyInterpreterFrame *frame;
+    int lasti;
+    PyObject *materialized;  // The instance, once made.
+} _PyPendingException;
+
+// Exported for _PyErr_Occurred() in internal extension modules.
+PyAPI_DATA(PyTypeObject) _PyPendingException_Type;
+
+#define _PyPendingException_Check(op) Py_IS_TYPE((op), &_PyPendingException_Type)
+
+// The class of an exception instance or a pending exception.
+static inline PyObject *
+_PyErr_ExceptionType(PyObject *exc)
+{
+    if (_PyPendingException_Check(exc)) {
+        return ((_PyPendingException *)exc)->type;
+    }
+    return (PyObject *)Py_TYPE(exc);
+}
+
+// These are exported for the copy of the interpreter in _testinternalcapi.
+
+// Can "raise cls" defer calling cls()? Only if making the instance runs
+// nothing but CPython's own exception constructors.
+PyAPI_FUNC(int) _PyErr_CanDefer(PyObject *cls);
+// Set a pending exception of class cls as the current exception.
+// Returns -1 with an exception set on failure.
+PyAPI_FUNC(int) _PyErr_SetPending(PyThreadState *tstate, PyObject *cls);
+// Return a new reference to the instance a pending exception stands for,
+// making it on first use; any other object is returned with a new
+// reference. Never fails: if making it fails, the error is used instead.
+PyAPI_FUNC(PyObject *) _PyErr_Materialize(PyThreadState *tstate, PyObject *exc);
+// Replace a pending current exception by its instance.
+PyAPI_FUNC(void) _PyErr_MaterializeCurrent(PyThreadState *tstate);
+// The current exception as is, pending or not; clears it.
+static inline PyObject *
+_PyErr_GetRaisedExceptionMaybePending(PyThreadState *tstate)
+{
+    PyObject *exc = tstate->current_exception;
+    tstate->current_exception = NULL;
+    return exc;
+}
+// The frame is leaving or handling the exception: record the frame whose
+// traceback entry is owed (instead of making a frame object and a traceback
+// entry now).
+PyAPI_FUNC(void) _PyErr_PendingRaisedIn(PyThreadState *tstate,
+                                   struct _PyInterpreterFrame *frame);
+// The frame is about to exit: make the traceback entry it owes, if any.
+PyAPI_FUNC(void) _PyErr_PendingFrameExit(PyThreadState *tstate,
+                                    struct _PyInterpreterFrame *frame);
+
+
 /* other API */
 
 static inline PyObject* _PyErr_Occurred(PyThreadState *tstate)
@@ -78,7 +147,7 @@ static inline PyObject* _PyErr_Occurred(PyThreadState *tstate)
     if (tstate->current_exception == NULL) {
         return NULL;
     }
-    return (PyObject *)Py_TYPE(tstate->current_exception);
+    return _PyErr_ExceptionType(tstate->current_exception);
 }
 
 static inline void _PyErr_ClearExcState(_PyErr_StackItem *exc_state)

@@ -248,10 +248,14 @@ no_intrinsic2(PyThreadState* tstate, PyObject *unused1, PyObject *unused2)
 }
 
 static PyObject *
-prep_reraise_star(PyThreadState* unused, PyObject *orig, PyObject *excs)
+prep_reraise_star(PyThreadState* tstate, PyObject *orig, PyObject *excs)
 {
     assert(PyList_Check(excs));
-    return _PyExc_PrepReraiseStar(orig, excs);
+    // CHECK_EG_MATCH split the instance of a pending exception.
+    orig = _PyErr_Materialize(tstate, orig);
+    PyObject *res = _PyExc_PrepReraiseStar(orig, excs);
+    Py_DECREF(orig);
+    return res;
 }
 
 static PyObject *
