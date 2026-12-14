@@ -305,6 +305,7 @@ class DSLParser:
         self.target_critical_section = []
         self.disable_fastcall = False
         self.vectorcall: bool = False
+        self.predispatch: str | None = None
         self.slot = None
         self.permit_long_summary = False
         self.permit_long_docstring_body = False
@@ -482,10 +483,15 @@ class DSLParser:
             fail("Can't set @staticmethod, function is not a normal callable")
         self.kind = STATIC_METHOD
 
-    def at_vectorcall(self) -> None:
+    def at_vectorcall(self, *args: str) -> None:
         if self.vectorcall:
             fail("Called @vectorcall twice!")
         self.vectorcall = True
+        for arg in args:
+            key, sep, value = arg.partition('=')
+            if key != 'predispatch' or not value:
+                fail(f"@vectorcall: invalid argument {arg!r}")
+            self.predispatch = value
 
     def at_coexist(self) -> None:
         if self.coexist:
@@ -647,6 +653,8 @@ class DSLParser:
             if not self.kind.new_or_init:
                 fail("@vectorcall can only be used with __init__ and __new__ "
                      "methods currently")
+            if self.predispatch and self.kind is not METHOD_NEW:
+                fail("@vectorcall predispatch= can only be used with __new__")
 
     def resolve_return_converter(
         self, full_name: str, forced_converter: str
@@ -788,6 +796,7 @@ class DSLParser:
             forced_text_signature=self.forced_text_signature,
             line_number=self.line_number,
             vectorcall=self.vectorcall,
+            predispatch=self.predispatch,
             slot=self.slot,
         )
         self.add_function(func)

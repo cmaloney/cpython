@@ -160,6 +160,8 @@ class Function:
     # Line on which the docstring starts (`None` if there is no docstring).
     docstring_line_number: int | None = None
     vectorcall: bool = False
+    # Function tried first by both tp_new and the vectorcall.
+    predispatch: str | None = None
     # The type slot which the function implements (kind is SLOT).
     slot: SlotSpec | None = None
 

@@ -1455,6 +1455,7 @@ class ParseArgsCodeGen:
         self.parser_definition = '\n'.join([
             self.parser_prototype,
             '{{',
+            *self._predispatch_call(*self._TP_NEW_ARGS),
             '    return {c_basename}_helper({self_name}, '
                 '_PyTuple_CAST(args)->ob_item,',
             '        PyTuple_GET_SIZE(args),',
@@ -1501,7 +1502,30 @@ class ParseArgsCodeGen:
                     }}
                     """, indent=4))
 
+        fields[:0] = self._predispatch_call(*self._TP_NEW_ARGS)
         self.parser_body(*fields)
+
+    _TP_NEW_ARGS = ('_PyTuple_CAST(args)->ob_item', 'PyTuple_GET_SIZE(args)',
+                    'kwargs ? PyDict_GET_SIZE(kwargs) : 0')
+
+    def _predispatch_call(self, args: str, nargs: str, nkwargs: str) -> list[str]:
+        """Call the @vectorcall predispatch= function, if any.
+
+        It returns 0 to continue with argument parsing, or nonzero with
+        the result (NULL on error) already stored.
+        """
+        if not self.func.predispatch:
+            return []
+        return [libclinic.normalize_snippet(f"""
+            {{{{
+                PyObject *_result;
+                if ({self.func.predispatch}(_PyType_CAST(type),
+                        {args}, {nargs},
+                        {nkwargs}, &_result)) {{{{
+                    return _result;
+                }}}}
+            }}}}
+            """, indent=4)]
 
     def process_methoddef(self, clang: CLanguage) -> None:
         methoddef_cast_end = ""
@@ -1605,7 +1629,9 @@ class ParseArgsCodeGen:
             /* Make sure the type object is immutable: the generated
              * vectorcall doesn't deal e.g. with users reassigning __init__. */
             assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
-            """, indent=4)]
+            """, indent=4),
+            *self._predispatch_call('args', 'nargs',
+                'kwnames ? PyTuple_GET_SIZE(kwnames) : 0')]
 
     def _vectorcall_positional(self, *,
                                arity_checked: bool = False) -> list[str]:

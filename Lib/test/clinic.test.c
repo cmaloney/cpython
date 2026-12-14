@@ -5304,6 +5304,136 @@ Test_impl(PyTypeObject *type, PyObject *args)
 
 
 /*[clinic input]
+class TestPredispatch "TestObj *" "TestType"
+[clinic start generated code]*/
+/*[clinic end generated code: output=da39a3ee5e6b4b0d input=2035eb728554d12e]*/
+
+/*[clinic input]
+@vectorcall predispatch=predispatch_hook
+@classmethod
+TestPredispatch.__new__
+    a: object
+    b: object = None
+[clinic start generated code]*/
+
+static PyObject *
+TestPredispatch_impl(PyTypeObject *type, PyObject *a, PyObject *b);
+
+static PyObject *
+TestPredispatch_helper(PyTypeObject *type, PyObject *const *args,
+    Py_ssize_t nargs, Py_ssize_t nkw, PyObject *kwargs, PyObject *kwnames)
+{
+    PyObject *return_value = NULL;
+    #if defined(Py_BUILD_CORE) && !defined(Py_BUILD_CORE_MODULE)
+
+    #define NUM_KEYWORDS 2
+    static struct {
+        PyGC_Head _this_is_not_used;
+        PyObject_VAR_HEAD
+        Py_hash_t ob_hash;
+        PyObject *ob_item[NUM_KEYWORDS];
+    } _kwtuple = {
+        .ob_base = PyVarObject_HEAD_INIT(&PyTuple_Type, NUM_KEYWORDS)
+        .ob_hash = -1,
+        .ob_item = { _Py_LATIN1_CHR('a'), _Py_LATIN1_CHR('b'), },
+    };
+    #undef NUM_KEYWORDS
+    #define KWTUPLE (&_kwtuple.ob_base.ob_base)
+
+    #else  // !Py_BUILD_CORE
+    #  define KWTUPLE NULL
+    #endif  // !Py_BUILD_CORE
+
+    static const char * const _keywords[] = {"a", "b", NULL};
+    static _PyArg_Parser _parser = {
+        .keywords = _keywords,
+        .fname = "TestPredispatch",
+        .kwtuple = KWTUPLE,
+    };
+    #undef KWTUPLE
+    PyObject *argsbuf[2];
+    PyObject * const *fastargs;
+    Py_ssize_t noptargs = nargs + nkw - 1;
+    PyObject *a;
+    PyObject *b = Py_None;
+
+    fastargs = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
+            /*minpos*/ 1, /*maxpos*/ 2, /*minkw*/ 0, /*varpos*/ 0, argsbuf);
+    if (!fastargs) {
+        goto exit;
+    }
+    a = fastargs[0];
+    if (!noptargs) {
+        goto skip_optional_pos;
+    }
+    b = fastargs[1];
+skip_optional_pos:
+    return_value = TestPredispatch_impl(type, a, b);
+
+exit:
+    return return_value;
+}
+
+static PyObject *
+TestPredispatch(PyTypeObject *type, PyObject *args, PyObject *kwargs)
+{
+    {
+        PyObject *_result;
+        if (predispatch_hook(_PyType_CAST(type),
+                _PyTuple_CAST(args)->ob_item, PyTuple_GET_SIZE(args),
+                kwargs ? PyDict_GET_SIZE(kwargs) : 0, &_result)) {
+            return _result;
+        }
+    }
+    return TestPredispatch_helper(type, _PyTuple_CAST(args)->ob_item,
+        PyTuple_GET_SIZE(args),
+        kwargs ? PyDict_GET_SIZE(kwargs) : 0,
+        kwargs, NULL);
+}
+
+static PyObject *
+TestPredispatch_vectorcall(PyObject *type, PyObject *const *args,
+    size_t nargsf, PyObject *kwnames)
+{
+    PyObject *return_value = NULL;
+    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
+    PyObject *a;
+    PyObject *b = Py_None;
+
+    assert(_PyType_CAST(type)->tp_new == TestPredispatch);
+    /* Make sure the type object is immutable: the generated
+     * vectorcall doesn't deal e.g. with users reassigning __init__. */
+    assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
+    {
+        PyObject *_result;
+        if (predispatch_hook(_PyType_CAST(type),
+                args, nargs,
+                kwnames ? PyTuple_GET_SIZE(kwnames) : 0, &_result)) {
+            return _result;
+        }
+    }
+    if (kwnames != NULL || nargs < 1 || nargs > 2) {
+        return TestPredispatch_helper(_PyType_CAST(type), args, nargs,
+            kwnames ? PyTuple_GET_SIZE(kwnames) : 0,
+            NULL, kwnames);
+    }
+    a = args[0];
+    if (nargs < 2) {
+        goto skip_optional;
+    }
+    b = args[1];
+skip_optional:
+    return_value = TestPredispatch_impl(_PyType_CAST(type), a, b);
+
+    return return_value;
+}
+
+static PyObject *
+TestPredispatch_impl(PyTypeObject *type, PyObject *a, PyObject *b)
+/*[clinic end generated code: output=a1cabe75a86ec928 input=cde6096746cfffa9]*/
+
+
+/*[clinic input]
 Test.__init__
     a: object
 Init method with positional or keyword arguments.

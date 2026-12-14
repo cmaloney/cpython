@@ -3540,8 +3540,8 @@ class ClinicParserTest(TestCase):
                                    function_index=2)
         self.assertTrue(func.vectorcall)
 
-    def test_vectorcall_takes_no_arguments(self):
-        err = "at_vectorcall() takes 1 positional argument but 2 were given"
+    def test_vectorcall_invalid_argument(self):
+        err = "@vectorcall: invalid argument 'bogus=True'"
         block = """
             module m
             class Foo "FooObject *" "Foo_Type"
@@ -3549,6 +3549,28 @@ class ClinicParserTest(TestCase):
             Foo.__init__
         """
         self.expect_failure(block, err, lineno=2)
+
+    def test_vectorcall_predispatch(self):
+        block = """
+            module m
+            class Foo "FooObject *" "Foo_Type"
+            @classmethod
+            @vectorcall predispatch=foo_hook
+            Foo.__new__
+        """
+        func = self.parse_function(block, signatures_in_block=3,
+                                   function_index=2)
+        self.assertEqual(func.predispatch, "foo_hook")
+
+    def test_vectorcall_predispatch_on_init(self):
+        err = "@vectorcall predispatch= can only be used with __new__"
+        block = """
+            module m
+            class Foo "FooObject *" "Foo_Type"
+            @vectorcall predispatch=foo_hook
+            Foo.__init__
+        """
+        self.expect_failure(block, err, lineno=3)
 
     def test_vectorcall_without_type_object(self):
         # Heap types have no C pointer to name, so the type object is optional.
