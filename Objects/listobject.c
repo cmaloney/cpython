@@ -1338,7 +1338,7 @@ list_extend_iter_lock_held(PyListObject *self, PyObject *iterable)
     if (it == NULL) {
         return -1;
     }
-    PyObject *(*iternext)(PyObject *) = _PyIter_QuietIternext(Py_TYPE(it));
+    PyObject *(*iternext)(PyObject *) = *Py_TYPE(it)->tp_iternext;
 
     /* Guess a result list size. */
     Py_ssize_t n = PyObject_LengthHint(iterable, 8);

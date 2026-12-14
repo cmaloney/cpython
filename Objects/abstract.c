@@ -14,7 +14,6 @@
 #include "pycore_pyerrors.h"      // _PyErr_Occurred()
 #include "pycore_pystate.h"       // _PyThreadState_GET()
 #include "pycore_tuple.h"         // _PyTuple_FromArraySteal()
-#include "pycore_typeobject.h"    // _PyIter_QuietIternext()
 #include "pycore_unionobject.h"   // _PyUnion_Check()
 
 #include <stddef.h>               // offsetof()
@@ -2885,7 +2884,7 @@ PyAIter_Check(PyObject *obj)
 static int
 iternext(PyObject *iter, PyObject **item)
 {
-    iternextfunc tp_iternext = _PyIter_QuietIternext(Py_TYPE(iter));
+    iternextfunc tp_iternext = Py_TYPE(iter)->tp_iternext;
     if ((*item = tp_iternext(iter))) {
         return 1;
     }

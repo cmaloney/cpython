@@ -122,21 +122,6 @@ extern PyObject* _Py_slot_tp_getattro(PyObject *self, PyObject *name);
 extern PyObject* _Py_slot_tp_getattr_hook(PyObject *self, PyObject *name);
 
 extern int _PyType_HasSlotTpIternext(PyTypeObject *type);
-// tp_iternext of a class whose __next__ is defined in Python, for a caller
-// that clears StopIteration at once.
-extern PyObject *_PyType_IterNextQuiet(PyObject *self);
-extern const iternextfunc _PyType_SlotTpIternext;
-
-// The tp_iternext to call for a caller that clears StopIteration at once and
-// never shows it to anyone (a for loop, next(it, default), list(),
-// PyIter_Next()). For a class whose __next__ is a Python function, a raised
-// StopIteration may then end the iteration without being created.
-static inline iternextfunc
-_PyIter_QuietIternext(PyTypeObject *tp)
-{
-    iternextfunc f = tp->tp_iternext;
-    return f == _PyType_SlotTpIternext ? _PyType_IterNextQuiet : f;
-}
 
 extern PyTypeObject _PyBufferWrapper_Type;
 

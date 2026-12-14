@@ -1532,32 +1532,6 @@ dummy_func(
             assert(oparg < 3);
             PyObject *cause = oparg == 2 ? PyStackRef_AsPyObjectSteal(args[1]) : NULL;
             PyObject *exc = oparg > 0 ? PyStackRef_AsPyObjectSteal(args[0]) : NULL;
-            if (oparg == 1 && (exc == PyExc_StopIteration
-                               || Py_IS_TYPE(exc, (PyTypeObject *)PyExc_StopIteration))) {
-                int restore, unbind;
-                if (can_quiet_stopiteration(tstate, frame, this_instr, exc,
-                                            &restore, &unbind)) {
-                    // The caller clears StopIteration at once and nothing
-                    // else can see it: return NULL without creating it,
-                    // doing what the except block's cleanup would.
-                    if (unbind >= 0) {
-                        // Not GETLOCAL: oparg is not a local index.
-                        _PyStackRef name = frame->localsplus[unbind];
-                        frame->localsplus[unbind] = PyStackRef_NULL;
-                        PyStackRef_XCLOSE(name);
-                    }
-                    if (restore >= 0) {
-                        _PyStackRef *saved = _PyFrame_Stackbase(frame) + restore;
-                        _PyErr_StackItem *exc_info = tstate->exc_info;
-                        PyObject *prev = PyStackRef_IsNone(*saved)
-                            ? NULL : PyStackRef_AsPyObjectSteal(*saved);
-                        *saved = PyStackRef_NULL;
-                        Py_XSETREF(exc_info->exc_value, prev);
-                    }
-                    Py_DECREF(exc);
-                    goto exit_unwind_quiet;
-                }
-            }
             int err = do_raise(tstate, exc, cause);
             if (err) {
                 assert(oparg == 0);
@@ -6537,38 +6511,6 @@ dummy_func(
             assert(_PyErr_Occurred(tstate));
             DTRACE_FUNCTION_RETURN();
             goto exit_unwind_notrace;
-        }
-
-        /* Leave a __next__ frame by returning NULL with no exception set;
-           see can_quiet_stopiteration(). */
-        spilled label(exit_unwind_quiet) {
-            assert(!_PyErr_Occurred(tstate));
-            _PyStackRef *stackbase = _PyFrame_Stackbase(frame);
-            while (frame->stackpointer > stackbase) {
-                _PyStackRef ref = _PyFrame_StackPop(frame);
-                PyStackRef_XCLOSE(ref);
-            }
-            DTRACE_FUNCTION_RETURN();
-            _Py_LeaveRecursiveCallPy(tstate);
-            _PyInterpreterFrame *dying = frame;
-            frame = tstate->current_frame = dying->previous;
-            _PyEval_FrameClearAndPop(tstate, dying);
-            frame->return_offset = 0;
-            assert(frame->owner == FRAME_OWNED_BY_INTERPRETER);
-            /* Restore previous frame and exit */
-            tstate->current_frame = frame->previous;
-#if !_Py_TAIL_CALL_INTERP
-            assert(frame == &entry.frame);
-#endif
-#ifdef _Py_TIER2
-            _PyStackRef executor = frame->localsplus[0];
-            assert(tstate->current_executor == NULL);
-            if (!PyStackRef_IsNull(executor)) {
-                tstate->current_executor = PyStackRef_AsPyObjectBorrow(executor);
-                PyStackRef_CLOSE(executor);
-            }
-#endif
-            return NULL;
         }
 
         spilled label(exit_unwind_notrace) {
