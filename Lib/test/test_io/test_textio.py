@@ -1388,6 +1388,25 @@ class TextIOWrapperTest:
         t.write('x')
         t.tell()
 
+    def test_write_resets_decoder(self):
+        # The seek leaves a pending '\r' in the decoder.
+        data = b'a\r\nbc'
+        t = self.TextIOWrapper(self.BytesIO(data), encoding='ascii')
+        t._CHUNK_SIZE = 2
+        t.read(1)
+        cookie = t.tell()
+        t = self.TextIOWrapper(self.BytesIO(data), encoding='ascii')
+        t.seek(cookie)
+        t.write('x')
+        self.assertEqual(t.read(), 'bc')
+        # So does iteration, after which flush() turns tell() back on.
+        t = self.TextIOWrapper(self.BytesIO(b'1\n\r'), encoding='ascii')
+        t._CHUNK_SIZE = 3
+        next(t)
+        t.flush()
+        t.write('x')
+        self.assertEqual(t.read(), '')
+
     def test_issue35928(self):
         p = self.BufferedRWPair(self.BytesIO(b'foo\nbar\n'), self.BytesIO())
         f = self.TextIOWrapper(p)

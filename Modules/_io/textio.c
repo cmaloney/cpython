@@ -698,6 +698,8 @@ struct textio
     char has_read1;
     char telling;
     char finalizing;
+    /* decode() or setstate() was called since the last reset */
+    char decoder_used;
     /* Specialized encoding func (see below) */
     encodefunc_t encodefunc;
     /* Whether or not it's the start of the stream */
@@ -1839,11 +1841,13 @@ textiowrapper_write_bytes(textio *self, PyObject *b,
         Py_CLEAR(self->snapshot);
     }
 
-    if (self->decoder) {
+    /* Reset the decoder if used */
+    if (self->decoder && self->decoder_used) {
         PyObject *ret = PyObject_CallMethodNoArgs(self->decoder, &_Py_ID(reset));
         if (ret == NULL)
             return -1;
         Py_DECREF(ret);
+        self->decoder_used = 0;
     }
 
     return 0;
@@ -2075,6 +2079,7 @@ textiowrapper_read_chunk(textio *self, Py_ssize_t size_hint)
     nbytes = input_chunk_buf.len;
     eof = (nbytes == 0);
 
+    self->decoder_used = 1;
     decoded_chars = _textiowrapper_decode(self->state, self->decoder,
                                           input_chunk, eof);
     PyBuffer_Release(&input_chunk_buf);
@@ -2155,6 +2160,7 @@ _io_TextIOWrapper_read_impl(textio *self, Py_ssize_t n)
             return NULL;
         }
 
+        self->decoder_used = 1;
         decoded = _textiowrapper_decode(self->state, self->decoder, bytes, 1);
         Py_DECREF(bytes);
         if (decoded == NULL)
@@ -2597,6 +2603,7 @@ static int
 _textiowrapper_decoder_setstate(textio *self, cookie_type *cookie)
 {
     PyObject *res;
+    self->decoder_used = 1;
     /* When seeking to the start of the stream, we call decoder.reset()
        rather than decoder.getstate().
        This is for a few decoders such as utf-16 for which the state value
