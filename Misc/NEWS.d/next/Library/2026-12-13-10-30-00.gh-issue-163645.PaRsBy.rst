@@ -1,0 +1,4 @@
+Fix :class:`asyncio.ProactorEventLoop` transports passing a :class:`bytearray`
+instead of :class:`bytes` to :meth:`asyncio.Protocol.data_received` for data
+that arrived while reading was paused. Transports now read up to 256 KiB at a
+time while data keeps arriving, as :class:`asyncio.SelectorEventLoop` does.
