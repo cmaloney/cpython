@@ -2869,8 +2869,8 @@ static int
 set_init_impl(PySetObject *self, PyObject *iterable)
 /*[clinic end generated code: output=73fe2a1d06e3194f input=4e66bdfdd7311c21]*/
 {
+    // A set's hash stays -1 from make_new_set(); only frozenset caches it.
     if (_PyObject_IsUniquelyReferenced((PyObject *)self) && self->fill == 0) {
-        self->hash = -1;
         if (iterable == NULL) {
             return 0;
         }
