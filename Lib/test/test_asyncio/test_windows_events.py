@@ -383,6 +383,21 @@ class ProactorTests(WindowsEventsTestCase):
         self.assertTrue(fut.done())
         self.assertEqual(fut.result(), b'data')
 
+    def test_recv_short_reads_are_independent(self):
+        # gh-163645: a short read is copied out of a read buffer that the
+        # next read reuses, so an earlier result must not change.
+        proactor = self.loop._proactor
+        a, b = socket.socketpair()
+        self.addCleanup(a.close)
+        self.addCleanup(b.close)
+
+        results = []
+        for msg in (b'first', b'second'):
+            b.send(msg)
+            fut = proactor.recv(a, 65536)
+            results.append(self.loop.run_until_complete(fut))
+        self.assertEqual(results, [b'first', b'second'])
+
     def test_send_completed_immediately_is_not_cached(self):
         proactor = self.loop._proactor
         a, b = socket.socketpair()

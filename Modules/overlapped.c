@@ -123,6 +123,101 @@ typedef struct {
 
 #define OverlappedObject_CAST(op)   ((OverlappedObject *)(op))
 
+/*
+ * Read buffer cache.
+ *
+ * Every ReadFile()/WSARecv() needs a bytes object of the requested size
+ * (64 KiB or more for asyncio transports) that the kernel fills in.  Most
+ * reads return far less than that.  Instead of shrinking the big buffer
+ * with _PyBytes_Resize() and freeing it later, a short result is copied
+ * into a new bytes object of the exact size, and the big buffer, which no
+ * Python code has seen, is kept here for the next read of the same size.
+ */
+
+#define READ_BUFFER_CACHE_SIZE 8
+
+typedef struct {
+    PyMutex mutex;
+    int count;
+    PyObject *buffers[READ_BUFFER_CACHE_SIZE];
+} overlapped_state;
+
+static inline overlapped_state *
+get_overlapped_state_by_type(PyTypeObject *tp)
+{
+    return (overlapped_state *)PyType_GetModuleState(tp);
+}
+
+/* Return a new reference to a bytes object of exactly size bytes whose
+   contents are undefined. */
+static PyObject *
+alloc_read_buffer(PyTypeObject *tp, Py_ssize_t size)
+{
+    overlapped_state *st = get_overlapped_state_by_type(tp);
+    PyObject *buf = NULL;
+
+    PyMutex_Lock(&st->mutex);
+    for (int i = st->count - 1; i >= 0; i--) {
+        if (PyBytes_GET_SIZE(st->buffers[i]) == size) {
+            buf = st->buffers[i];
+            st->buffers[i] = st->buffers[--st->count];
+            st->buffers[st->count] = NULL;
+            break;
+        }
+    }
+    PyMutex_Unlock(&st->mutex);
+    if (buf != NULL) {
+        return buf;
+    }
+    return PyBytes_FromStringAndSize(NULL, size);
+}
+
+/* Steal a reference to buf, a buffer from alloc_read_buffer() that was
+   never exposed to Python code, and keep it for reuse if there is room. */
+static void
+release_read_buffer(PyTypeObject *tp, PyObject *buf)
+{
+    overlapped_state *st = get_overlapped_state_by_type(tp);
+
+    assert(PyBytes_CheckExact(buf));
+    if (Py_REFCNT(buf) == 1) {
+        PyMutex_Lock(&st->mutex);
+        if (st->count < READ_BUFFER_CACHE_SIZE) {
+            st->buffers[st->count++] = buf;
+            buf = NULL;
+        }
+        PyMutex_Unlock(&st->mutex);
+    }
+    Py_XDECREF(buf);
+}
+
+/* Turn the buffer of a finished TYPE_READ into its result: transferred
+   bytes of *pbuf.  A result that fills more than half of the buffer is the
+   buffer itself, trimmed in place; a shorter one is copied out and the
+   buffer goes back to the cache. */
+static int
+finish_read_buffer(PyTypeObject *tp, PyObject **pbuf, DWORD transferred)
+{
+    PyObject *buf = *pbuf;
+    Py_ssize_t size = PyBytes_GET_SIZE(buf);
+
+    assert(PyBytes_CheckExact(buf));
+    if (transferred == size) {
+        return 0;
+    }
+    if ((Py_ssize_t)transferred > size / 2) {
+        return _PyBytes_Resize(pbuf, transferred);
+    }
+    PyObject *result = PyBytes_FromStringAndSize(PyBytes_AS_STRING(buf),
+                                                 transferred);
+    if (result == NULL) {
+        return -1;
+    }
+    *pbuf = result;
+    release_read_buffer(tp, buf);
+    return 0;
+}
+
 
 static inline void
 steal_buffer(Py_buffer * dst, Py_buffer * src)
@@ -984,9 +1079,8 @@ _overlapped_Overlapped_getresult_impl(OverlappedObject *self, BOOL wait)
 
     switch (self->type) {
         case TYPE_READ:
-            assert(PyBytes_CheckExact(self->allocated_buffer));
-            if (transferred != PyBytes_GET_SIZE(self->allocated_buffer) &&
-                _PyBytes_Resize(&self->allocated_buffer, transferred))
+            if (finish_read_buffer(Py_TYPE(self), &self->allocated_buffer,
+                                   transferred) < 0)
                 return NULL;
 
             return Py_NewRef(self->allocated_buffer);
@@ -1097,7 +1191,7 @@ _overlapped_Overlapped_ReadFile_impl(OverlappedObject *self, HANDLE handle,
 #if SIZEOF_SIZE_T <= SIZEOF_LONG
     size = Py_MIN(size, (DWORD)PY_SSIZE_T_MAX);
 #endif
-    buf = PyBytes_FromStringAndSize(NULL, Py_MAX(size, 1));
+    buf = alloc_read_buffer(Py_TYPE(self), Py_MAX(size, 1));
     if (buf == NULL)
         return NULL;
 
@@ -1202,7 +1296,7 @@ _overlapped_Overlapped_WSARecv_impl(OverlappedObject *self, HANDLE handle,
 #if SIZEOF_SIZE_T <= SIZEOF_LONG
     size = Py_MIN(size, (DWORD)PY_SSIZE_T_MAX);
 #endif
-    buf = PyBytes_FromStringAndSize(NULL, Py_MAX(size, 1));
+    buf = alloc_read_buffer(Py_TYPE(self), Py_MAX(size, 1));
     if (buf == NULL)
         return NULL;
 
@@ -2125,11 +2219,31 @@ static PyModuleDef_Slot overlapped_slots[] = {
     {0, NULL}
 };
 
+static int
+overlapped_clear(PyObject *module)
+{
+    overlapped_state *st = (overlapped_state *)PyModule_GetState(module);
+    for (int i = 0; i < st->count; i++) {
+        Py_CLEAR(st->buffers[i]);
+    }
+    st->count = 0;
+    return 0;
+}
+
+static void
+overlapped_free(void *module)
+{
+    (void)overlapped_clear((PyObject *)module);
+}
+
 static struct PyModuleDef overlapped_module = {
     .m_base = PyModuleDef_HEAD_INIT,
     .m_name = "_overlapped",
+    .m_size = sizeof(overlapped_state),
     .m_methods = overlapped_functions,
     .m_slots = overlapped_slots,
+    .m_clear = overlapped_clear,
+    .m_free = overlapped_free,
 };
 
 PyMODINIT_FUNC
