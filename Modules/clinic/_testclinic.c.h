@@ -5296,13 +5296,10 @@ vc_kwds_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
     }
     b = PyTuple_GET_ITEM(args, 1);
 skip_optional:
-    __clinic_kwds = Py_XNewRef(kwargs);
+    __clinic_kwds = kwargs;
     return_value = vc_kwds_new_impl(type, a, b, __clinic_kwds);
 
 exit:
-    /* Cleanup for kwds */
-    Py_XDECREF(__clinic_kwds);
-
     return return_value;
 }
 
@@ -5343,4 +5340,4 @@ exit:
 
     return return_value;
 }
-/*[clinic end generated code: output=12fa7bb7ca517b40 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=0d7fa1c9cbd1b059 input=a9049054013a1b77]*/

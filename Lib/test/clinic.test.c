@@ -5260,13 +5260,10 @@ Test(PyTypeObject *type, PyObject *args, PyObject *kwargs)
         !_PyArg_NoKeywords("Test", kwargs)) {
         goto exit;
     }
-    __clinic_args = Py_NewRef(args);
+    __clinic_args = args;
     return_value = Test_impl(type, __clinic_args);
 
 exit:
-    /* Cleanup for args */
-    Py_XDECREF(__clinic_args);
-
     return return_value;
 }
 
@@ -5300,7 +5297,7 @@ exit:
 
 static PyObject *
 Test_impl(PyTypeObject *type, PyObject *args)
-/*[clinic end generated code: output=07f68e3971ed24cc input=1dc824fd6cec5f8e]*/
+/*[clinic end generated code: output=73b9aacaad7792cf input=1dc824fd6cec5f8e]*/
 
 
 /*[clinic input]

@@ -644,14 +644,12 @@ skip_optional:
     if (!__clinic_args) {
         goto exit;
     }
-    __clinic_kwargs = Py_XNewRef(kwargs);
+    __clinic_kwargs = kwargs;
     return_value = defdict_init_impl(self, default_factory, __clinic_args, __clinic_kwargs);
 
 exit:
     /* Cleanup for args */
     Py_XDECREF(__clinic_args);
-    /* Cleanup for kwargs */
-    Py_XDECREF(__clinic_kwargs);
 
     return return_value;
 }
@@ -769,4 +767,4 @@ tuplegetter_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=2e94638502e621c8 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=202eb3a2bfec283e input=a9049054013a1b77]*/

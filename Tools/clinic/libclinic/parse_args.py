@@ -253,6 +253,7 @@ VECTORCALL_FINALE_MARKERS_NEW: Final[dict[str, str]] = {
     "impl_call":
         "{return_value} = {c_basename}_impl({vectorcall_impl_arguments});",
     "init_result_check": "",
+    "cleanup": "{vectorcall_cleanup}",
 }
 # METHOD_INIT: Create self through tp_new. In vectorcall we have no tuple of
 # args and want to void constructing one so pass the empty tuple. This is okay
@@ -274,6 +275,7 @@ VECTORCALL_FINALE_MARKERS_INIT: Final[dict[str, str]] = {
         }}
         return_value = self;
     """),
+    "cleanup": "{vectorcall_cleanup}",
 }
 
 

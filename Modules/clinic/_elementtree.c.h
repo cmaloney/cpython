@@ -49,13 +49,10 @@ _elementtree_Element___init__(PyObject *self, PyObject *args, PyObject *kwargs)
     }
     attrib = PyTuple_GET_ITEM(args, 1);
 skip_optional:
-    __clinic_kwds = Py_XNewRef(kwargs);
+    __clinic_kwds = kwargs;
     return_value = _elementtree_Element___init___impl((ElementObject *)self, tag, attrib, __clinic_kwds);
 
 exit:
-    /* Cleanup for kwds */
-    Py_XDECREF(__clinic_kwds);
-
     return return_value;
 }
 
@@ -1562,4 +1559,4 @@ skip_optional:
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=85650c3c064689f8 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=a36f9120b9096276 input=a9049054013a1b77]*/
