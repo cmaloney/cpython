@@ -4989,6 +4989,68 @@ Test___init___impl(TestObj *self)
 
 
 /*[clinic input]
+@vectorcall construct=make_test
+Test.__init__ as Test_construct_init
+    a: object
+    /
+[clinic start generated code]*/
+
+static int
+Test_construct_init_impl(TestObj *self, PyObject *a);
+
+static int
+Test_construct_init(PyObject *self, PyObject *args, PyObject *kwargs)
+{
+    int return_value = -1;
+    PyTypeObject *base_tp = TestType;
+    PyObject *a;
+
+    if ((Py_IS_TYPE(self, base_tp) ||
+         Py_TYPE(self)->tp_new == base_tp->tp_new) &&
+        !_PyArg_NoKeywords("Test", kwargs)) {
+        goto exit;
+    }
+    if (!_PyArg_CheckPositional("Test", PyTuple_GET_SIZE(args), 1, 1)) {
+        goto exit;
+    }
+    a = PyTuple_GET_ITEM(args, 0);
+    return_value = Test_construct_init_impl((TestObj *)self, a);
+
+exit:
+    return return_value;
+}
+
+static PyObject *
+Test_construct_vectorcall(PyObject *type, PyObject *const *args,
+    size_t nargsf, PyObject *kwnames)
+{
+    PyObject *return_value = NULL;
+    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
+    PyObject *a;
+
+    assert(_PyType_CAST(type)->tp_init == Test_construct_init);
+    /* Make sure the type object is immutable: the generated
+     * vectorcall doesn't deal e.g. with users reassigning __init__. */
+    assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
+    if (!_PyArg_NoKwnames("Test", kwnames)) {
+        goto exit;
+    }
+    if (!_PyArg_CheckPositional("Test", nargs, 1, 1)) {
+        goto exit;
+    }
+    a = args[0];
+    return_value = make_test(_PyType_CAST(type), a);
+
+exit:
+    return return_value;
+}
+
+static int
+Test_construct_init_impl(TestObj *self, PyObject *a)
+/*[clinic end generated code: output=75dd4cc9d1f0601d input=23a11b9ee16fdac2]*/
+
+
+/*[clinic input]
 @classmethod
 Test.__new__
 Empty new method.

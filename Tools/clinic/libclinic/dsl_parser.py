@@ -305,6 +305,7 @@ class DSLParser:
         self.target_critical_section = []
         self.disable_fastcall = False
         self.vectorcall: bool = False
+        self.vectorcall_construct: str | None = None
         self.slot = None
         self.permit_long_summary = False
         self.permit_long_docstring_body = False
@@ -482,10 +483,15 @@ class DSLParser:
             fail("Can't set @staticmethod, function is not a normal callable")
         self.kind = STATIC_METHOD
 
-    def at_vectorcall(self) -> None:
+    def at_vectorcall(self, *args: str) -> None:
         if self.vectorcall:
             fail("Called @vectorcall twice!")
         self.vectorcall = True
+        for arg in args:
+            key, _, value = arg.partition('=')
+            if key != 'construct' or not value:
+                fail(f"@vectorcall: invalid argument {arg!r}")
+            self.vectorcall_construct = value
 
     def at_coexist(self) -> None:
         if self.coexist:
@@ -647,6 +653,8 @@ class DSLParser:
             if not self.kind.new_or_init:
                 fail("@vectorcall can only be used with __init__ and __new__ "
                      "methods currently")
+            if self.vectorcall_construct and self.kind is not METHOD_INIT:
+                fail("@vectorcall construct= can only be used with __init__")
 
     def resolve_return_converter(
         self, full_name: str, forced_converter: str
@@ -788,6 +796,7 @@ class DSLParser:
             forced_text_signature=self.forced_text_signature,
             line_number=self.line_number,
             vectorcall=self.vectorcall,
+            vectorcall_construct=self.vectorcall_construct,
             slot=self.slot,
         )
         self.add_function(func)
@@ -1651,6 +1660,10 @@ class DSLParser:
             if isinstance(p.converter, (self_converter,
                                         defining_class_converter)):
                 continue
+            # Keyword parsing goes through a helper that calls the impl.
+            if self.function.vectorcall_construct and not p.is_positional_only():
+                fail("@vectorcall construct= requires positional-only "
+                     "parameters", line_number=lineno)
             parse_arg = p.converter.parse_arg(f'args[{i}]',
                                               p.get_displayname(i),
                                               limited_capi=False)

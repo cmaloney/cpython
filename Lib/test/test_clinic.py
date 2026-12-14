@@ -144,6 +144,30 @@ class ClinicWholeFileTest(TestCase):
         err = "always_reject_kwargs is incompatible with keyword parameters"
         self.expect_failure(raw, err)
 
+    def test_vectorcall_construct_with_keyword_parameter(self):
+        raw = """
+            /*[clinic input]
+            class Foo "FooObject *" "Foo_Type"
+            @vectorcall construct=make_foo
+            Foo.__init__
+                a: object
+            [clinic start generated code]*/
+        """
+        err = "@vectorcall construct= requires positional-only parameters"
+        self.expect_failure(raw, err)
+
+    def test_vectorcall_construct_on_new(self):
+        raw = """
+            /*[clinic input]
+            class Foo "FooObject *" "Foo_Type"
+            @vectorcall construct=make_foo
+            @classmethod
+            Foo.__new__
+            [clinic start generated code]*/
+        """
+        err = "@vectorcall construct= can only be used with __init__"
+        self.expect_failure(raw, err)
+
     def test_checksum_mismatch(self):
         raw = """
             /*[clinic input]

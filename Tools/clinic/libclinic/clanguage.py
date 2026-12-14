@@ -440,9 +440,9 @@ class CLanguage(Language):
 
         # First vectorcall argument depends on method.
         if f.vectorcall and f.cls:
-            if f.kind is METHOD_INIT:
+            if f.kind is METHOD_INIT and not f.vectorcall_construct:
                 vc_first = f"({f.cls.typedef})self"
-            elif f.kind is METHOD_NEW:
+            elif f.kind.new_or_init:
                 vc_first = "_PyType_CAST(type)"
             else:
                 raise AssertionError(

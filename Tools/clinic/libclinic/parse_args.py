@@ -1629,7 +1629,13 @@ class ParseArgsCodeGen:
             "{vc_basename}", self.func.c_basename_vectorcall)
         lines = [prototype, preamble, *fields, finale]
 
-        if self.func.kind is METHOD_INIT:
+        if construct := self.func.vectorcall_construct:
+            # Build the object from the parsed arguments in one call, like a
+            # __new__, instead of tp_new followed by the __init__ impl.
+            markers = VECTORCALL_FINALE_MARKERS_NEW | {
+                "impl_call": f"{{return_value}} = {construct}("
+                             "{vectorcall_impl_arguments});"}
+        elif self.func.kind is METHOD_INIT:
             markers = VECTORCALL_FINALE_MARKERS_INIT
             self.codegen.add_include('pycore_runtime.h', '_Py_SINGLETON()')
         else:
