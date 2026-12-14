@@ -1,0 +1,3 @@
+Raise :exc:`TypeError` for non-string keys passed with ``**`` to
+:func:`atexit.register` and :meth:`!types.SimpleNamespace.__replace__`, as for
+Python functions.

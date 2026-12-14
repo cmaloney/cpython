@@ -116,7 +116,7 @@ PyDoc_STRVAR(_elementtree_SubElement__doc__,
 "Create a new subelement of the parent element.");
 
 #define _ELEMENTTREE_SUBELEMENT_METHODDEF    \
-    {"SubElement", _PyCFunction_CAST(_elementtree_SubElement), METH_VARARGS|METH_KEYWORDS, _elementtree_SubElement__doc__},
+    {"SubElement", _PyCFunction_CAST(_elementtree_SubElement), METH_FASTCALL|METH_KEYWORDS, _elementtree_SubElement__doc__},
 
 static PyObject *
 _elementtree_SubElement_impl(PyObject *module, PyObject *parent,
@@ -124,7 +124,7 @@ _elementtree_SubElement_impl(PyObject *module, PyObject *parent,
                              PyObject *extra);
 
 static PyObject *
-_elementtree_SubElement(PyObject *module, PyObject *args, PyObject *kwargs)
+_elementtree_SubElement(PyObject *module, PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames)
 {
     PyObject *return_value = NULL;
     PyObject *parent;
@@ -132,28 +132,36 @@ _elementtree_SubElement(PyObject *module, PyObject *args, PyObject *kwargs)
     PyObject *attrib = NULL;
     PyObject *extra = NULL;
 
-    if (!_PyArg_CheckPositional("SubElement", PyTuple_GET_SIZE(args), 2, 3)) {
+    if (!_PyArg_CheckPositional("SubElement", nargs, 2, 3)) {
         goto exit;
     }
-    if (!PyObject_TypeCheck(PyTuple_GET_ITEM(args, 0), get_elementtree_state(module)->Element_Type)) {
-        _PyArg_BadArgument("SubElement", "argument 1", (get_elementtree_state(module)->Element_Type)->tp_name, PyTuple_GET_ITEM(args, 0));
+    if (!PyObject_TypeCheck(args[0], get_elementtree_state(module)->Element_Type)) {
+        _PyArg_BadArgument("SubElement", "argument 1", (get_elementtree_state(module)->Element_Type)->tp_name, args[0]);
         goto exit;
     }
-    parent = PyTuple_GET_ITEM(args, 0);
-    tag = PyTuple_GET_ITEM(args, 1);
-    if (PyTuple_GET_SIZE(args) < 3) {
+    parent = args[0];
+    tag = args[1];
+    if (nargs < 3) {
         goto skip_optional;
     }
-    if (!PyDict_Check(PyTuple_GET_ITEM(args, 2))) {
-        _PyArg_BadArgument("SubElement", "argument 3", "dict", PyTuple_GET_ITEM(args, 2));
+    if (!PyDict_Check(args[2])) {
+        _PyArg_BadArgument("SubElement", "argument 3", "dict", args[2]);
         goto exit;
     }
-    attrib = PyTuple_GET_ITEM(args, 2);
+    attrib = args[2];
 skip_optional:
-    extra = kwargs;
+    if (kwnames != NULL) {
+        extra = _PyStack_AsDict(args + nargs, kwnames);
+        if (extra == NULL) {
+            goto exit;
+        }
+    }
     return_value = _elementtree_SubElement_impl(module, parent, tag, attrib, extra);
 
 exit:
+    /* Cleanup for extra */
+    Py_XDECREF(extra);
+
     return return_value;
 }
 
@@ -1562,4 +1570,4 @@ skip_optional:
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=85650c3c064689f8 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=7c5fd01ceca52ab7 input=a9049054013a1b77]*/

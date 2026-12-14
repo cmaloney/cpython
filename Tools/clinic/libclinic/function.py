@@ -248,9 +248,8 @@ class Function:
 
     @property
     def fastcall(self) -> bool:
-        # __new__, __init__ and **kwargs get a tuple and a dict.
-        return not (self.disable_fastcall or self.kind.new_or_init or
-                    any(p.is_var_keyword() for p in self.parameters.values()))
+        # __new__ and __init__ get a tuple and a dict.
+        return not (self.disable_fastcall or self.kind.new_or_init)
 
     @property
     def docstring_line_width(self) -> int:

@@ -372,7 +372,7 @@ element_new(PyTypeObject *type, PyObject *args, PyObject *kwds)
  * directly into *kwds.
  *
  * Return a dictionary with the content of kwds merged into the content of
- * attrib. If there is no attrib keyword, return a copy of kwds.
+ * attrib. If there is no attrib keyword, return kwds itself.
  */
 static PyObject*
 get_attrib_from_keywords(PyObject *kwds)
@@ -403,7 +403,7 @@ get_attrib_from_keywords(PyObject *kwds)
         }
         return attrib;
     }
-    return PyDict_Copy(kwds);
+    return Py_NewRef(kwds);
 }
 
 /*[clinic input]
@@ -466,6 +466,10 @@ _elementtree_Element___init___impl(ElementObject *self, PyObject *tag,
     } else if (kwds) {
         /* have keywords args */
         attrib = get_attrib_from_keywords(kwds);
+        /* tp_init can be passed the caller's dict */
+        if (attrib == kwds) {
+            Py_SETREF(attrib, PyDict_Copy(kwds));
+        }
         if (!attrib)
             return -1;
     }
@@ -666,7 +670,7 @@ _elementtree_SubElement_impl(PyObject *module, PyObject *parent,
             return NULL;
         }
     } else if (extra && PyDict_GET_SIZE(extra)) {
-        /* have keyword args */
+        /* have keyword args; extra is a new dict that can become attrib */
         attrib = get_attrib_from_keywords(extra);
         if (!attrib)
             return NULL;

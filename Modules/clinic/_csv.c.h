@@ -248,24 +248,32 @@ PyDoc_STRVAR(_csv_Dialect___replace____doc__,
 "Return a copy of the dialect with the specified options replaced.");
 
 #define _CSV_DIALECT___REPLACE___METHODDEF    \
-    {"__replace__", _PyCFunction_CAST(_csv_Dialect___replace__), METH_VARARGS|METH_KEYWORDS, _csv_Dialect___replace____doc__},
+    {"__replace__", _PyCFunction_CAST(_csv_Dialect___replace__), METH_FASTCALL|METH_KEYWORDS, _csv_Dialect___replace____doc__},
 
 static PyObject *
 _csv_Dialect___replace___impl(DialectObj *self, PyObject *changes);
 
 static PyObject *
-_csv_Dialect___replace__(PyObject *self, PyObject *args, PyObject *kwargs)
+_csv_Dialect___replace__(PyObject *self, PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames)
 {
     PyObject *return_value = NULL;
     PyObject *changes = NULL;
 
-    if (!_PyArg_NoPositional("__replace__", args)) {
+    if (!_PyArg_NoPositionalStack("__replace__", nargs)) {
         goto exit;
     }
-    changes = kwargs;
+    if (kwnames != NULL) {
+        changes = _PyStack_AsDict(args + nargs, kwnames);
+        if (changes == NULL) {
+            goto exit;
+        }
+    }
     return_value = _csv_Dialect___replace___impl((DialectObj *)self, changes);
 
 exit:
+    /* Cleanup for changes */
+    Py_XDECREF(changes);
+
     return return_value;
 }
 
@@ -300,33 +308,41 @@ PyDoc_STRVAR(_csv_reader__doc__,
 "of the CSV file (which can span multiple input lines).");
 
 #define _CSV_READER_METHODDEF    \
-    {"reader", _PyCFunction_CAST(_csv_reader), METH_VARARGS|METH_KEYWORDS, _csv_reader__doc__},
+    {"reader", _PyCFunction_CAST(_csv_reader), METH_FASTCALL|METH_KEYWORDS, _csv_reader__doc__},
 
 static PyObject *
 _csv_reader_impl(PyObject *module, PyObject *iterable, PyObject *dialect,
                  PyObject *fmtparams);
 
 static PyObject *
-_csv_reader(PyObject *module, PyObject *args, PyObject *kwargs)
+_csv_reader(PyObject *module, PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames)
 {
     PyObject *return_value = NULL;
     PyObject *iterable;
     PyObject *dialect = NULL;
     PyObject *fmtparams = NULL;
 
-    if (!_PyArg_CheckPositional("reader", PyTuple_GET_SIZE(args), 1, 2)) {
+    if (!_PyArg_CheckPositional("reader", nargs, 1, 2)) {
         goto exit;
     }
-    iterable = PyTuple_GET_ITEM(args, 0);
-    if (PyTuple_GET_SIZE(args) < 2) {
+    iterable = args[0];
+    if (nargs < 2) {
         goto skip_optional;
     }
-    dialect = PyTuple_GET_ITEM(args, 1);
+    dialect = args[1];
 skip_optional:
-    fmtparams = kwargs;
+    if (kwnames != NULL) {
+        fmtparams = _PyStack_AsDict(args + nargs, kwnames);
+        if (fmtparams == NULL) {
+            goto exit;
+        }
+    }
     return_value = _csv_reader_impl(module, iterable, dialect, fmtparams);
 
 exit:
+    /* Cleanup for fmtparams */
+    Py_XDECREF(fmtparams);
+
     return return_value;
 }
 
@@ -342,33 +358,41 @@ PyDoc_STRVAR(_csv_writer__doc__,
 "provided by the dialect.");
 
 #define _CSV_WRITER_METHODDEF    \
-    {"writer", _PyCFunction_CAST(_csv_writer), METH_VARARGS|METH_KEYWORDS, _csv_writer__doc__},
+    {"writer", _PyCFunction_CAST(_csv_writer), METH_FASTCALL|METH_KEYWORDS, _csv_writer__doc__},
 
 static PyObject *
 _csv_writer_impl(PyObject *module, PyObject *output_file, PyObject *dialect,
                  PyObject *fmtparams);
 
 static PyObject *
-_csv_writer(PyObject *module, PyObject *args, PyObject *kwargs)
+_csv_writer(PyObject *module, PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames)
 {
     PyObject *return_value = NULL;
     PyObject *output_file;
     PyObject *dialect = NULL;
     PyObject *fmtparams = NULL;
 
-    if (!_PyArg_CheckPositional("writer", PyTuple_GET_SIZE(args), 1, 2)) {
+    if (!_PyArg_CheckPositional("writer", nargs, 1, 2)) {
         goto exit;
     }
-    output_file = PyTuple_GET_ITEM(args, 0);
-    if (PyTuple_GET_SIZE(args) < 2) {
+    output_file = args[0];
+    if (nargs < 2) {
         goto skip_optional;
     }
-    dialect = PyTuple_GET_ITEM(args, 1);
+    dialect = args[1];
 skip_optional:
-    fmtparams = kwargs;
+    if (kwnames != NULL) {
+        fmtparams = _PyStack_AsDict(args + nargs, kwnames);
+        if (fmtparams == NULL) {
+            goto exit;
+        }
+    }
     return_value = _csv_writer_impl(module, output_file, dialect, fmtparams);
 
 exit:
+    /* Cleanup for fmtparams */
+    Py_XDECREF(fmtparams);
+
     return return_value;
 }
 
@@ -402,33 +426,41 @@ PyDoc_STRVAR(_csv_register_dialect__doc__,
 "dialect.");
 
 #define _CSV_REGISTER_DIALECT_METHODDEF    \
-    {"register_dialect", _PyCFunction_CAST(_csv_register_dialect), METH_VARARGS|METH_KEYWORDS, _csv_register_dialect__doc__},
+    {"register_dialect", _PyCFunction_CAST(_csv_register_dialect), METH_FASTCALL|METH_KEYWORDS, _csv_register_dialect__doc__},
 
 static PyObject *
 _csv_register_dialect_impl(PyObject *module, PyObject *name_obj,
                            PyObject *dialect_obj, PyObject *fmtparams);
 
 static PyObject *
-_csv_register_dialect(PyObject *module, PyObject *args, PyObject *kwargs)
+_csv_register_dialect(PyObject *module, PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames)
 {
     PyObject *return_value = NULL;
     PyObject *name_obj;
     PyObject *dialect_obj = NULL;
     PyObject *fmtparams = NULL;
 
-    if (!_PyArg_CheckPositional("register_dialect", PyTuple_GET_SIZE(args), 1, 2)) {
+    if (!_PyArg_CheckPositional("register_dialect", nargs, 1, 2)) {
         goto exit;
     }
-    name_obj = PyTuple_GET_ITEM(args, 0);
-    if (PyTuple_GET_SIZE(args) < 2) {
+    name_obj = args[0];
+    if (nargs < 2) {
         goto skip_optional;
     }
-    dialect_obj = PyTuple_GET_ITEM(args, 1);
+    dialect_obj = args[1];
 skip_optional:
-    fmtparams = kwargs;
+    if (kwnames != NULL) {
+        fmtparams = _PyStack_AsDict(args + nargs, kwnames);
+        if (fmtparams == NULL) {
+            goto exit;
+        }
+    }
     return_value = _csv_register_dialect_impl(module, name_obj, dialect_obj, fmtparams);
 
 exit:
+    /* Cleanup for fmtparams */
+    Py_XDECREF(fmtparams);
+
     return return_value;
 }
 
@@ -613,4 +645,4 @@ skip_optional_pos:
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=4a49cb8db37d0d1a input=a9049054013a1b77]*/
+/*[clinic end generated code: output=18dbddad180d16dc input=a9049054013a1b77]*/

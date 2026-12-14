@@ -1445,8 +1445,8 @@ class var_keyword_dict_converter(VarKeywordCConverter):
     c_init_default = 'NULL'
 
     def cleanup(self) -> str:
-        # Only the vectorcall builds a dict.
-        if not self.function.vectorcall:
+        # Only the vectorcall and fastcall build a dict.
+        if not (self.function.vectorcall or self.function.fastcall):
             return ''
         return f'Py_XDECREF({self.parser_name});\n'
 

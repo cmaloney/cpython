@@ -1105,15 +1105,19 @@ class ParseArgsCodeGen:
         self.parser_body(*parser_code)
 
     def parse_var_keyword(self, *, vectorcall: bool = False) -> None:
-        self.flags = "METH_VARARGS|METH_KEYWORDS"
-        # The vectorcall gets an array of arguments and kwnames, not a tuple
-        # and a dict: use the converters' fastcall convention, which handles
-        # that.
-        if vectorcall:
+        # The vectorcall and fastcall get an array of arguments and kwnames,
+        # not a tuple and a dict: use the converters' fastcall convention,
+        # which handles that.
+        stack = vectorcall or self.fastcall
+        if stack:
             nargs, argname_fmt = 'nargs', 'args[%d]'
             check, arg = '_PyArg_NoPositionalStack', 'nargs'
-            parser_code = self._vectorcall_type_check()
+            parser_code = self._vectorcall_type_check() if vectorcall else []
+            if not vectorcall:
+                self.flags = "METH_FASTCALL|METH_KEYWORDS"
+                self.parser_prototype = PARSER_PROTOTYPE_FASTCALL_KEYWORDS
         else:
+            self.flags = "METH_VARARGS|METH_KEYWORDS"
             self.parser_prototype = PARSER_PROTOTYPE_KEYWORD
             nargs, argname_fmt = 'PyTuple_GET_SIZE(args)', 'PyTuple_GET_ITEM(args, %d)'
             check, arg = '_PyArg_NoPositional', 'args'
@@ -1131,7 +1135,7 @@ class ParseArgsCodeGen:
 
         pos_code = self._parse_positional_args(
             argname_fmt=argname_fmt, nargs=nargs,
-            limited_capi=self.limited_capi, fastcall=vectorcall)
+            limited_capi=self.limited_capi, fastcall=stack)
         assert pos_code is not None
         parser_code.extend(pos_code)
         body = self.vectorcall_body if vectorcall else self.parser_body

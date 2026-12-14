@@ -19,24 +19,32 @@ PyDoc_STRVAR(lone_kwds__doc__,
 "\n");
 
 #define LONE_KWDS_METHODDEF    \
-    {"lone_kwds", _PyCFunction_CAST(lone_kwds), METH_VARARGS|METH_KEYWORDS, lone_kwds__doc__},
+    {"lone_kwds", _PyCFunction_CAST(lone_kwds), METH_FASTCALL|METH_KEYWORDS, lone_kwds__doc__},
 
 static PyObject *
 lone_kwds_impl(PyObject *module, PyObject *kwds);
 
 static PyObject *
-lone_kwds(PyObject *module, PyObject *args, PyObject *kwargs)
+lone_kwds(PyObject *module, PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames)
 {
     PyObject *return_value = NULL;
     PyObject *__clinic_kwds = NULL;
 
-    if (!_PyArg_NoPositional("lone_kwds", args)) {
+    if (!_PyArg_NoPositionalStack("lone_kwds", nargs)) {
         goto exit;
     }
-    __clinic_kwds = kwargs;
+    if (kwnames != NULL) {
+        __clinic_kwds = _PyStack_AsDict(args + nargs, kwnames);
+        if (__clinic_kwds == NULL) {
+            goto exit;
+        }
+    }
     return_value = lone_kwds_impl(module, __clinic_kwds);
 
 exit:
+    /* Cleanup for kwds */
+    Py_XDECREF(__clinic_kwds);
+
     return return_value;
 }
 
@@ -46,29 +54,37 @@ PyDoc_STRVAR(kwds_with_pos_only__doc__,
 "\n");
 
 #define KWDS_WITH_POS_ONLY_METHODDEF    \
-    {"kwds_with_pos_only", _PyCFunction_CAST(kwds_with_pos_only), METH_VARARGS|METH_KEYWORDS, kwds_with_pos_only__doc__},
+    {"kwds_with_pos_only", _PyCFunction_CAST(kwds_with_pos_only), METH_FASTCALL|METH_KEYWORDS, kwds_with_pos_only__doc__},
 
 static PyObject *
 kwds_with_pos_only_impl(PyObject *module, PyObject *a, PyObject *b,
                         PyObject *kwds);
 
 static PyObject *
-kwds_with_pos_only(PyObject *module, PyObject *args, PyObject *kwargs)
+kwds_with_pos_only(PyObject *module, PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames)
 {
     PyObject *return_value = NULL;
     PyObject *a;
     PyObject *b;
     PyObject *__clinic_kwds = NULL;
 
-    if (!_PyArg_CheckPositional("kwds_with_pos_only", PyTuple_GET_SIZE(args), 2, 2)) {
+    if (!_PyArg_CheckPositional("kwds_with_pos_only", nargs, 2, 2)) {
         goto exit;
     }
-    a = PyTuple_GET_ITEM(args, 0);
-    b = PyTuple_GET_ITEM(args, 1);
-    __clinic_kwds = kwargs;
+    a = args[0];
+    b = args[1];
+    if (kwnames != NULL) {
+        __clinic_kwds = _PyStack_AsDict(args + nargs, kwnames);
+        if (__clinic_kwds == NULL) {
+            goto exit;
+        }
+    }
     return_value = kwds_with_pos_only_impl(module, a, b, __clinic_kwds);
 
 exit:
+    /* Cleanup for kwds */
+    Py_XDECREF(__clinic_kwds);
+
     return return_value;
 }
 
@@ -78,33 +94,41 @@ PyDoc_STRVAR(kwds_with_optional_pos_only__doc__,
 "\n");
 
 #define KWDS_WITH_OPTIONAL_POS_ONLY_METHODDEF    \
-    {"kwds_with_optional_pos_only", _PyCFunction_CAST(kwds_with_optional_pos_only), METH_VARARGS|METH_KEYWORDS, kwds_with_optional_pos_only__doc__},
+    {"kwds_with_optional_pos_only", _PyCFunction_CAST(kwds_with_optional_pos_only), METH_FASTCALL|METH_KEYWORDS, kwds_with_optional_pos_only__doc__},
 
 static PyObject *
 kwds_with_optional_pos_only_impl(PyObject *module, PyObject *a, PyObject *b,
                                  PyObject *kwds);
 
 static PyObject *
-kwds_with_optional_pos_only(PyObject *module, PyObject *args, PyObject *kwargs)
+kwds_with_optional_pos_only(PyObject *module, PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames)
 {
     PyObject *return_value = NULL;
     PyObject *a;
     PyObject *b = Py_None;
     PyObject *__clinic_kwds = NULL;
 
-    if (!_PyArg_CheckPositional("kwds_with_optional_pos_only", PyTuple_GET_SIZE(args), 1, 2)) {
+    if (!_PyArg_CheckPositional("kwds_with_optional_pos_only", nargs, 1, 2)) {
         goto exit;
     }
-    a = PyTuple_GET_ITEM(args, 0);
-    if (PyTuple_GET_SIZE(args) < 2) {
+    a = args[0];
+    if (nargs < 2) {
         goto skip_optional;
     }
-    b = PyTuple_GET_ITEM(args, 1);
+    b = args[1];
 skip_optional:
-    __clinic_kwds = kwargs;
+    if (kwnames != NULL) {
+        __clinic_kwds = _PyStack_AsDict(args + nargs, kwnames);
+        if (__clinic_kwds == NULL) {
+            goto exit;
+        }
+    }
     return_value = kwds_with_optional_pos_only_impl(module, a, b, __clinic_kwds);
 
 exit:
+    /* Cleanup for kwds */
+    Py_XDECREF(__clinic_kwds);
+
     return return_value;
 }
 
@@ -114,21 +138,35 @@ PyDoc_STRVAR(kwds_with_stararg__doc__,
 "\n");
 
 #define KWDS_WITH_STARARG_METHODDEF    \
-    {"kwds_with_stararg", _PyCFunction_CAST(kwds_with_stararg), METH_VARARGS|METH_KEYWORDS, kwds_with_stararg__doc__},
+    {"kwds_with_stararg", _PyCFunction_CAST(kwds_with_stararg), METH_FASTCALL|METH_KEYWORDS, kwds_with_stararg__doc__},
 
 static PyObject *
 kwds_with_stararg_impl(PyObject *module, PyObject *args, PyObject *kwds);
 
 static PyObject *
-kwds_with_stararg(PyObject *module, PyObject *args, PyObject *kwargs)
+kwds_with_stararg(PyObject *module, PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames)
 {
     PyObject *return_value = NULL;
     PyObject *__clinic_args = NULL;
     PyObject *__clinic_kwds = NULL;
 
-    __clinic_args = args;
-    __clinic_kwds = kwargs;
+    __clinic_args = PyTuple_FromArray(args, nargs);
+    if (__clinic_args == NULL) {
+        goto exit;
+    }
+    if (kwnames != NULL) {
+        __clinic_kwds = _PyStack_AsDict(args + nargs, kwnames);
+        if (__clinic_kwds == NULL) {
+            goto exit;
+        }
+    }
     return_value = kwds_with_stararg_impl(module, __clinic_args, __clinic_kwds);
+
+exit:
+    /* Cleanup for args */
+    Py_XDECREF(__clinic_args);
+    /* Cleanup for kwds */
+    Py_XDECREF(__clinic_kwds);
 
     return return_value;
 }
@@ -139,7 +177,7 @@ PyDoc_STRVAR(kwds_with_pos_only_and_stararg__doc__,
 "\n");
 
 #define KWDS_WITH_POS_ONLY_AND_STARARG_METHODDEF    \
-    {"kwds_with_pos_only_and_stararg", _PyCFunction_CAST(kwds_with_pos_only_and_stararg), METH_VARARGS|METH_KEYWORDS, kwds_with_pos_only_and_stararg__doc__},
+    {"kwds_with_pos_only_and_stararg", _PyCFunction_CAST(kwds_with_pos_only_and_stararg), METH_FASTCALL|METH_KEYWORDS, kwds_with_pos_only_and_stararg__doc__},
 
 static PyObject *
 kwds_with_pos_only_and_stararg_impl(PyObject *module, PyObject *a,
@@ -147,7 +185,7 @@ kwds_with_pos_only_and_stararg_impl(PyObject *module, PyObject *a,
                                     PyObject *kwds);
 
 static PyObject *
-kwds_with_pos_only_and_stararg(PyObject *module, PyObject *args, PyObject *kwargs)
+kwds_with_pos_only_and_stararg(PyObject *module, PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames)
 {
     PyObject *return_value = NULL;
     PyObject *a;
@@ -155,22 +193,29 @@ kwds_with_pos_only_and_stararg(PyObject *module, PyObject *args, PyObject *kwarg
     PyObject *__clinic_args = NULL;
     PyObject *__clinic_kwds = NULL;
 
-    if (!_PyArg_CheckPositional("kwds_with_pos_only_and_stararg", PyTuple_GET_SIZE(args), 2, PY_SSIZE_T_MAX)) {
+    if (!_PyArg_CheckPositional("kwds_with_pos_only_and_stararg", nargs, 2, PY_SSIZE_T_MAX)) {
         goto exit;
     }
-    a = PyTuple_GET_ITEM(args, 0);
-    b = PyTuple_GET_ITEM(args, 1);
-    __clinic_args = PyTuple_GetSlice(args, 2, PY_SSIZE_T_MAX);
-    if (!__clinic_args) {
+    a = args[0];
+    b = args[1];
+    __clinic_args = PyTuple_FromArray(args + 2, nargs - 2);
+    if (__clinic_args == NULL) {
         goto exit;
     }
-    __clinic_kwds = kwargs;
+    if (kwnames != NULL) {
+        __clinic_kwds = _PyStack_AsDict(args + nargs, kwnames);
+        if (__clinic_kwds == NULL) {
+            goto exit;
+        }
+    }
     return_value = kwds_with_pos_only_and_stararg_impl(module, a, b, __clinic_args, __clinic_kwds);
 
 exit:
     /* Cleanup for args */
     Py_XDECREF(__clinic_args);
+    /* Cleanup for kwds */
+    Py_XDECREF(__clinic_kwds);
 
     return return_value;
 }
-/*[clinic end generated code: output=3796501afb8d2516 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=fb7580c33464ee20 input=a9049054013a1b77]*/

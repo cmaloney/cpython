@@ -73,24 +73,32 @@ PyDoc_STRVAR(structseq___replace____doc__,
 "Return a copy with new values for the specified fields.");
 
 #define STRUCTSEQ___REPLACE___METHODDEF    \
-    {"__replace__", _PyCFunction_CAST(structseq___replace__), METH_VARARGS|METH_KEYWORDS, structseq___replace____doc__},
+    {"__replace__", _PyCFunction_CAST(structseq___replace__), METH_FASTCALL|METH_KEYWORDS, structseq___replace____doc__},
 
 static PyObject *
 structseq___replace___impl(PyStructSequence *self, PyObject *changes);
 
 static PyObject *
-structseq___replace__(PyObject *self, PyObject *args, PyObject *kwargs)
+structseq___replace__(PyObject *self, PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames)
 {
     PyObject *return_value = NULL;
     PyObject *changes = NULL;
 
-    if (!_PyArg_NoPositional("__replace__", args)) {
+    if (!_PyArg_NoPositionalStack("__replace__", nargs)) {
         goto exit;
     }
-    changes = kwargs;
+    if (kwnames != NULL) {
+        changes = _PyStack_AsDict(args + nargs, kwnames);
+        if (changes == NULL) {
+            goto exit;
+        }
+    }
     return_value = structseq___replace___impl((PyStructSequence *)self, changes);
 
 exit:
+    /* Cleanup for changes */
+    Py_XDECREF(changes);
+
     return return_value;
 }
-/*[clinic end generated code: output=aa7a3836224651f2 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=9b781ac98e2a7127 input=a9049054013a1b77]*/

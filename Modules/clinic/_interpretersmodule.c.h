@@ -22,38 +22,46 @@ PyDoc_STRVAR(_interpreters_new_config__doc__,
 "overriding the initial values.");
 
 #define _INTERPRETERS_NEW_CONFIG_METHODDEF    \
-    {"new_config", _PyCFunction_CAST(_interpreters_new_config), METH_VARARGS|METH_KEYWORDS, _interpreters_new_config__doc__},
+    {"new_config", _PyCFunction_CAST(_interpreters_new_config), METH_FASTCALL|METH_KEYWORDS, _interpreters_new_config__doc__},
 
 static PyObject *
 _interpreters_new_config_impl(PyObject *module, const char *name,
                               PyObject *overrides);
 
 static PyObject *
-_interpreters_new_config(PyObject *module, PyObject *args, PyObject *kwargs)
+_interpreters_new_config(PyObject *module, PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames)
 {
     PyObject *return_value = NULL;
     const char *name = NULL;
     PyObject *overrides = NULL;
 
-    if (!_PyArg_CheckPositional("new_config", PyTuple_GET_SIZE(args), 0, 1)) {
+    if (!_PyArg_CheckPositional("new_config", nargs, 0, 1)) {
         goto exit;
     }
-    if (PyTuple_GET_SIZE(args) < 1) {
+    if (nargs < 1) {
         goto skip_optional;
     }
-    if (!PyUnicode_Check(PyTuple_GET_ITEM(args, 0))) {
-        _PyArg_BadArgument("new_config", "argument 1", "str", PyTuple_GET_ITEM(args, 0));
+    if (!PyUnicode_Check(args[0])) {
+        _PyArg_BadArgument("new_config", "argument 1", "str", args[0]);
         goto exit;
     }
-    name = _PyUnicode_AsUTF8NoNUL(PyTuple_GET_ITEM(args, 0));
+    name = _PyUnicode_AsUTF8NoNUL(args[0]);
     if (name == NULL) {
         goto exit;
     }
 skip_optional:
-    overrides = kwargs;
+    if (kwnames != NULL) {
+        overrides = _PyStack_AsDict(args + nargs, kwnames);
+        if (overrides == NULL) {
+            goto exit;
+        }
+    }
     return_value = _interpreters_new_config_impl(module, name, overrides);
 
 exit:
+    /* Cleanup for overrides */
+    Py_XDECREF(overrides);
+
     return return_value;
 }
 
@@ -1249,4 +1257,4 @@ skip_optional_pos:
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=6f5664bfd1064aed input=a9049054013a1b77]*/
+/*[clinic end generated code: output=7b7d812bf1cdbcd1 input=a9049054013a1b77]*/

@@ -444,25 +444,33 @@ PyDoc_STRVAR(zoneinfo_ZoneInfo___init_subclass____doc__,
 "Function to initialize subclasses.");
 
 #define ZONEINFO_ZONEINFO___INIT_SUBCLASS___METHODDEF    \
-    {"__init_subclass__", _PyCFunction_CAST(zoneinfo_ZoneInfo___init_subclass__), METH_VARARGS|METH_KEYWORDS|METH_CLASS, zoneinfo_ZoneInfo___init_subclass____doc__},
+    {"__init_subclass__", _PyCFunction_CAST(zoneinfo_ZoneInfo___init_subclass__), METH_FASTCALL|METH_KEYWORDS|METH_CLASS, zoneinfo_ZoneInfo___init_subclass____doc__},
 
 static PyObject *
 zoneinfo_ZoneInfo___init_subclass___impl(PyTypeObject *type,
                                          PyObject *kwargs);
 
 static PyObject *
-zoneinfo_ZoneInfo___init_subclass__(PyObject *type, PyObject *args, PyObject *kwargs)
+zoneinfo_ZoneInfo___init_subclass__(PyObject *type, PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames)
 {
     PyObject *return_value = NULL;
     PyObject *__clinic_kwargs = NULL;
 
-    if (!_PyArg_NoPositional("__init_subclass__", args)) {
+    if (!_PyArg_NoPositionalStack("__init_subclass__", nargs)) {
         goto exit;
     }
-    __clinic_kwargs = kwargs;
+    if (kwnames != NULL) {
+        __clinic_kwargs = _PyStack_AsDict(args + nargs, kwnames);
+        if (__clinic_kwargs == NULL) {
+            goto exit;
+        }
+    }
     return_value = zoneinfo_ZoneInfo___init_subclass___impl((PyTypeObject *)type, __clinic_kwargs);
 
 exit:
+    /* Cleanup for kwargs */
+    Py_XDECREF(__clinic_kwargs);
+
     return return_value;
 }
-/*[clinic end generated code: output=7a1907a0dd0f159b input=a9049054013a1b77]*/
+/*[clinic end generated code: output=02c5fe508c3ae80a input=a9049054013a1b77]*/

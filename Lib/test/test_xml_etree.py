@@ -3060,6 +3060,8 @@ class BasicElementTest(ElementTestCase, unittest.TestCase):
     def test_extra_keys_must_be_strings(self):
         with self.assertRaisesRegex(TypeError, "keywords must be strings"):
             ET.Element("tag", **{ET.QName("key"): "value"})
+        with self.assertRaisesRegex(TypeError, "keywords must be strings"):
+            ET.SubElement(ET.Element("tag"), "sub", **{ET.QName("key"): "value"})
 
     def test___init__(self):
         tag = "foo"
