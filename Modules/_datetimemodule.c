@@ -3230,7 +3230,7 @@ date_is_pickle_state(PyObject *state)
 }
 
 /*[clinic input]
-@overload
+@overload undocumented
 @classmethod
 datetime.date.__new__ as date_new_from_pickle
     state: object(guard='date_is_pickle_state')
@@ -3239,7 +3239,7 @@ datetime.date.__new__ as date_new_from_pickle
 
 static PyObject *
 date_new_from_pickle_impl(PyTypeObject *type, PyObject *state)
-/*[clinic end generated code: output=81d35bd652a154ee input=1bf3b145f1c7471a]*/
+/*[clinic end generated code: output=81d35bd652a154ee input=2f8300c2fcb40dd5]*/
 {
     if (PyBytes_Check(state)) {
         return date_from_pickle(type, state);
@@ -4753,7 +4753,7 @@ time_is_pickle_state(PyObject *state)
 }
 
 /*[clinic input]
-@overload
+@overload undocumented
 @classmethod
 datetime.time.__new__ as time_new_from_pickle
     state: object(guard='time_is_pickle_state')
@@ -4764,7 +4764,7 @@ datetime.time.__new__ as time_new_from_pickle
 static PyObject *
 time_new_from_pickle_impl(PyTypeObject *type, PyObject *state,
                           PyObject *tzinfo)
-/*[clinic end generated code: output=9303cbe8be187404 input=08b043dbd174ae37]*/
+/*[clinic end generated code: output=9303cbe8be187404 input=e865314ff2bdfa24]*/
 {
     if (PyBytes_Check(state)) {
         return time_from_pickle(type, state, tzinfo);
@@ -5561,7 +5561,7 @@ datetime_is_pickle_state(PyObject *state)
 }
 
 /*[clinic input]
-@overload
+@overload undocumented
 @classmethod
 datetime.datetime.__new__ as datetime_new_from_pickle
     state: object(guard='datetime_is_pickle_state')
@@ -5572,7 +5572,7 @@ datetime.datetime.__new__ as datetime_new_from_pickle
 static PyObject *
 datetime_new_from_pickle_impl(PyTypeObject *type, PyObject *state,
                               PyObject *tzinfo)
-/*[clinic end generated code: output=037258cb33b1ac5c input=d38995c73849b903]*/
+/*[clinic end generated code: output=037258cb33b1ac5c input=8c0d502e3613920f]*/
 {
     if (PyBytes_Check(state)) {
         return datetime_from_pickle(type, state, tzinfo);

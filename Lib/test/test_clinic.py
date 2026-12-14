@@ -3656,6 +3656,16 @@ class ClinicParserTest(TestCase):
         """
         self.expect_failure(block, err, lineno=5)
 
+    def test_overload_invalid_argument(self):
+        err = "invalid argument for @overload: hidden"
+        block = """
+            module m
+            @overload hidden
+            m.foo as foo_one
+                a: object
+        """
+        self.expect_failure(block, err, lineno=1)
+
     def test_overload_vectorcall(self):
         err = ("@vectorcall and @text_signature belong to the primary "
                "definition, not to an @overload")

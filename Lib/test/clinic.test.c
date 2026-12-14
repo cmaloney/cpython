@@ -5718,8 +5718,9 @@ New method which tries its overloads first.
 [clinic start generated code]*/
 
 PyDoc_STRVAR(Test_new_overloaded__doc__,
+"Test(s, /)\n"
+"Test(a, b=0, /)\n"
 "Test(*, key=None)\n"
-"--\n"
 "\n"
 "New method which tries its overloads first.");
 
@@ -5817,7 +5818,7 @@ Test_new_overloaded_vectorcall(PyObject *type, PyObject *const *args,
 
 static PyObject *
 Test_new_overloaded_impl(PyTypeObject *type, PyObject *key)
-/*[clinic end generated code: output=beed59827ad04e0f input=0300d844a5016de9]*/
+/*[clinic end generated code: output=ad9e3aec66e54931 input=0300d844a5016de9]*/
 
 /*[clinic input]
 @overload
@@ -5855,8 +5856,8 @@ Function which tries its overload first.
 [clinic start generated code]*/
 
 PyDoc_STRVAR(test_overload__doc__,
-"test_overload($module, a, b, /)\n"
-"--\n"
+"test_overload(a, /)\n"
+"test_overload(a, b, /)\n"
 "\n"
 "Function which tries its overload first.");
 
@@ -5889,7 +5890,114 @@ exit:
 
 static PyObject *
 test_overload_impl(PyObject *module, PyObject *a, PyObject *b)
-/*[clinic end generated code: output=826a245ae0da29b3 input=0e323bff9b9362ec]*/
+/*[clinic end generated code: output=8417fa16543d7168 input=0e323bff9b9362ec]*/
+
+/*[clinic input]
+@overload undocumented
+test_overload_documented as test_overload_hidden
+    a: object(guard='PyBytes_Check')
+    /
+[clinic start generated code]*/
+
+static PyObject *
+test_overload_hidden_impl(PyObject *module, PyObject *a);
+
+static PyObject *
+test_overload_hidden(PyObject *module, PyObject *const *args, Py_ssize_t nargs)
+{
+    PyObject *return_value = NULL;
+    PyObject *a;
+
+    a = args[0];
+    return_value = test_overload_hidden_impl(module, a);
+
+    return return_value;
+}
+
+static PyObject *
+test_overload_hidden_impl(PyObject *module, PyObject *a)
+/*[clinic end generated code: output=f1d397510f4e2cb3 input=3ab7302977504521]*/
+
+/*[clinic input]
+@overload
+test_overload_documented as test_overload_shown
+    a: object
+    /
+[clinic start generated code]*/
+
+static PyObject *
+test_overload_shown_impl(PyObject *module, PyObject *a);
+
+static PyObject *
+test_overload_shown(PyObject *module, PyObject *const *args, Py_ssize_t nargs)
+{
+    PyObject *return_value = NULL;
+    PyObject *a;
+
+    a = args[0];
+    return_value = test_overload_shown_impl(module, a);
+
+    return return_value;
+}
+
+static PyObject *
+test_overload_shown_impl(PyObject *module, PyObject *a)
+/*[clinic end generated code: output=dae4576b91bbabf9 input=e5f9c4f261732cdf]*/
+
+/*[clinic input]
+test_overload_documented
+    a: object
+    b: object = None
+    /
+
+Function whose signature also takes the calls of its overloads.
+[clinic start generated code]*/
+
+PyDoc_STRVAR(test_overload_documented__doc__,
+"test_overload_documented($module, a, b=None, /)\n"
+"--\n"
+"\n"
+"test_overload_documented(a, /)\n"
+"\n"
+"Function whose signature also takes the calls of its overloads.");
+
+#define TEST_OVERLOAD_DOCUMENTED_METHODDEF    \
+    {"test_overload_documented", _PyCFunction_CAST(test_overload_documented), METH_FASTCALL, test_overload_documented__doc__},
+
+static PyObject *
+test_overload_documented_impl(PyObject *module, PyObject *a, PyObject *b);
+
+static PyObject *
+test_overload_documented(PyObject *module, PyObject *const *args, Py_ssize_t nargs)
+{
+    PyObject *return_value = NULL;
+    PyObject *a;
+    PyObject *b = Py_None;
+
+    if (nargs == 1 && PyBytes_Check(args[0])) {
+        return test_overload_hidden(module, args, nargs);
+    }
+    if (nargs == 1) {
+        return test_overload_shown(module, args, nargs);
+    }
+    if (!_PyArg_CheckPositional("test_overload_documented", nargs, 1, 2)) {
+        goto exit;
+    }
+    a = args[0];
+    if (nargs < 2) {
+        goto skip_optional;
+    }
+    b = args[1];
+skip_optional:
+    return_value = test_overload_documented_impl(module, a, b);
+
+exit:
+    return return_value;
+}
+
+static PyObject *
+test_overload_documented_impl(PyObject *module, PyObject *a, PyObject *b)
+/*[clinic end generated code: output=5d64b93f626b2c3e input=071684bcbbebbf35]*/
 
 /*[clinic input]
 dump buffer

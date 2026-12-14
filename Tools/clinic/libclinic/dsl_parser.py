@@ -306,6 +306,7 @@ class DSLParser:
         self.disable_fastcall = False
         self.vectorcall: bool = False
         self.overload = False
+        self.undocumented = False
         self.slot = None
         self.permit_long_summary = False
         self.permit_long_docstring_body = False
@@ -488,10 +489,13 @@ class DSLParser:
             fail("Called @vectorcall twice!")
         self.vectorcall = True
 
-    def at_overload(self) -> None:
+    def at_overload(self, *args: str) -> None:
         if self.overload:
             fail("Called @overload twice!")
+        if args not in {(), ('undocumented',)}:
+            fail("invalid argument for @overload:", args[0])
         self.overload = True
+        self.undocumented = bool(args)
 
     def at_coexist(self) -> None:
         if self.coexist:
@@ -1524,15 +1528,19 @@ class DSLParser:
                 fail(f"{f.name!r} methods cannot have a docstring",
                      line_number=f.docstring_line_number)
             return f.docstring
-        if f.kind in {METHOD_INIT, METHOD_NEW} | ACCESSORS and not f.docstring:
-            return f.docstring
         if f.overload:
-            # The primary definition documents all call shapes.
+            # The primary definition documents all call shapes; this is
+            # the line which it lists for the overload.
             if f.docstring:
                 fail("An @overload cannot have a docstring",
                      line_number=f.docstring_line_number)
-            return f.docstring
+            if self.undocumented:
+                return ''
+            return render_text_signature(f, f.render_parameters,
+                                         show_self=False)
 
+        if f.kind in {METHOD_INIT, METHOD_NEW} | ACCESSORS and not f.docstring:
+            return f.docstring
         # Enforce the summary line!
         # The first line of a docstring should be a summary of the function.
         # It should fit on one line (80 columns? 79 maybe?) and be a paragraph
@@ -1612,6 +1620,26 @@ class DSLParser:
                   if p.converter.alias_of is None]
         parameters = self.format_docstring_parameters(params)
         signature = self.format_docstring_signature(f, params)
+        if overloads := [o for o in f.overloads if o.docstring]:
+            # The primary signature is only the text signature if it also
+            # takes the calls of the overloads.
+            rest = list(f.parameters.values())[1:]
+            required = [p for p in rest
+                        if not p.is_optional() and not p.is_variable_length()]
+            max_args = (sys.maxsize if any(p.is_vararg() for p in rest) else
+                        sum(p.is_positional_only() or
+                            p.is_positional_or_keyword() for p in rest))
+            takes_all = (not f.docstring_only
+                         and not any(p.is_keyword_only() for p in required)
+                         and all(len(required) <= lo and hi <= max_args
+                                 for lo, hi, _ in map(Function.overload_shape,
+                                                      overloads)))
+            sigs = [o.docstring for o in overloads]
+            if takes_all:
+                sigs[:0] = [signature]
+            else:
+                sigs.append(render_text_signature(f, params, show_self=False))
+            signature = "\n".join(sigs) + "\n"
         docstring = "\n".join(lines)
         return libclinic.linear_format(docstring,
                                        signature=signature,
@@ -1782,11 +1810,14 @@ def render_text_signature(
     *,
     name: str | None = None,
     line_width: int | None = 72,
+    show_self: bool = True,
 ) -> str:
     """Render the text signature of the function.
 
     *name* replaces the name of the function.  *line_width* is the width
     at which the signature is wrapped, None disables wrapping.
+    *show_self* false omits the self parameter, for a signature in the
+    docstring body.
     """
     lines = []
     lines.append(f.displayname if name is None else name)
@@ -1882,7 +1913,7 @@ def render_text_signature(
             assert p.name
 
             is_self = isinstance(p.converter, self_converter)
-            if is_self and f.docstring_only:
+            if is_self and (f.docstring_only or not show_self):
                 # this isn't a real machine-parsable signature,
                 # so let's not print the "self" parameter
                 continue
