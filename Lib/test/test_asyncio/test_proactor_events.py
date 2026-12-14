@@ -79,6 +79,15 @@ class ProactorSocketTransportTests(test_utils.TestCase):
         # regression test for https://github.com/python/cpython/issues/99941
         self.assertIsInstance(self.protocol.data_received.call_args.args[0], bytes)
 
+    def test_loop_reading_completed_after_close(self):
+        res = self.loop.create_future()
+        res.set_result(4)
+        tr = self.socket_transport()
+        tr._read_fut = res
+        tr.close()
+        tr._loop_reading(res)
+        self.assertFalse(self.protocol.data_received.called)
+
     @unittest.skipIf(sys.flags.optimize, "Assertions are disabled in optimized mode")
     def test_loop_reading_no_data(self):
         res = self.loop.create_future()
