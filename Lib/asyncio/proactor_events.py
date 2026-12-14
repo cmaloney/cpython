@@ -189,13 +189,17 @@ class _ProactorReadPipeTransport(_ProactorBasePipeTransport,
                                  transports.ReadTransport):
     """Transport for read pipes."""
 
+    # The read size doubles while reads come back full and resets on a short
+    # read, since a pending read holds its buffer while the peer is idle.
+    max_size = 256 * 1024
+
     def __init__(self, loop, sock, protocol, waiter=None,
                  extra=None, server=None, buffer_size=65536):
-        self._pending_data_length = -1
+        self._pending_data = None
         self._paused = True
         super().__init__(loop, sock, protocol, waiter, extra, server)
 
-        self._data = bytearray(buffer_size)
+        self._buffer_size = self._read_size = buffer_size
         self._loop.call_soon(self._loop_reading)
         self._paused = False
 
@@ -229,12 +233,12 @@ class _ProactorReadPipeTransport(_ProactorBasePipeTransport,
         if self._read_fut is None:
             self._loop.call_soon(self._loop_reading, None)
 
-        length = self._pending_data_length
-        self._pending_data_length = -1
-        if length > -1:
+        data = self._pending_data
+        self._pending_data = None
+        if data is not None:
             # Call the protocol method after calling _loop_reading(),
             # since the protocol can decide to pause reading again.
-            self._loop.call_soon(self._data_received, self._data[:length], length)
+            self._loop.call_soon(self._data_received, data)
 
         if self._loop.get_debug():
             logger.debug("%r resumes reading", self)
@@ -255,15 +259,15 @@ class _ProactorReadPipeTransport(_ProactorBasePipeTransport,
         if not keep_open:
             self.close()
 
-    def _data_received(self, data, length):
+    def _data_received(self, data):
         if self._paused:
             # Don't call any protocol method while reading is paused.
             # The protocol will be called on resume_reading().
-            assert self._pending_data_length == -1
-            self._pending_data_length = length
+            assert self._pending_data is None
+            self._pending_data = data
             return
 
-        if length == 0:
+        if not data:
             self._eof_received()
             return
 
@@ -281,7 +285,6 @@ class _ProactorReadPipeTransport(_ProactorBasePipeTransport,
             self._protocol.data_received(data)
 
     def _loop_reading(self, fut=None):
-        length = -1
         data = None
         try:
             if fut is not None:
@@ -290,13 +293,14 @@ class _ProactorReadPipeTransport(_ProactorBasePipeTransport,
                 self._read_fut = None
                 if fut.done():
                     # deliver data later in "finally" clause
-                    length = fut.result()
-                    if length == 0:
+                    data = fut.result()
+                    if not data:
                         # we got end-of-file so no need to reschedule a new read
                         return
-
-                    # It's a new slice so make it immutable so protocols upstream don't have problems
-                    data = bytes(memoryview(self._data)[:length])
+                    if len(data) < self._read_size:
+                        self._read_size = self._buffer_size
+                    else:
+                        self._read_size = min(len(data) * 2, self.max_size)
                 else:
                     # the future will be replaced by next proactor.recv call
                     fut.cancel()
@@ -309,8 +313,14 @@ class _ProactorReadPipeTransport(_ProactorBasePipeTransport,
             # a data loss issue caused by overlapped WSASend() cancellation.
 
             if not self._paused:
-                # reschedule a new read
-                self._read_fut = self._loop._proactor.recv_into(self._sock, self._data)
+                # reschedule a new read; after a short read, wait for data
+                # before allocating a buffer for it
+                proactor = self._loop._proactor
+                if self._read_size > self._buffer_size:
+                    self._read_fut = proactor.recv(self._sock, self._read_size)
+                else:
+                    self._read_fut = proactor.recv_available(
+                        self._sock, self._read_size)
         except ConnectionAbortedError as exc:
             if not self._closing:
                 self._fatal_error(exc, 'Fatal read error on pipe transport')
@@ -328,8 +338,8 @@ class _ProactorReadPipeTransport(_ProactorBasePipeTransport,
             if not self._paused:
                 self._read_fut.add_done_callback(self._loop_reading)
         finally:
-            if length > -1:
-                self._data_received(data, length)
+            if data is not None:
+                self._data_received(data)
 
 
 class _ProactorBaseWritePipeTransport(_ProactorBasePipeTransport,
