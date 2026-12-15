@@ -51,7 +51,9 @@ class GitHubActionsReporter(Reporter):
         filename, line, exception = self.parse_traceback(decolor(traceback))
         self.annotate(test_case, exception, filename, line, stream)
 
-    def test_result(self, result: TestResult) -> None:
+    def test_result(self, result: TestResult, output: str | None = None,
+                    error: str | None = None,
+                    running: list[tuple[str, float]] | None = None) -> None:
         if not self.runtests.final_run:
             return
         if not result.is_failed(self.runtests.fail_env_changed):

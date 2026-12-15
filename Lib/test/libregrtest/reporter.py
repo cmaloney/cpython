@@ -43,8 +43,24 @@ class Reporter:
     def test_suite_finished(self, result: unittest.TestResult) -> None:
         """Called in the test process after a test suite ran."""
 
-    def test_result(self, result: TestResult) -> None:
-        """Called in the main process after a test file completed."""
+    def test_started(self, test_name: str) -> None:
+        """Called before a test file runs in the main process."""
+
+    def tests_running(self, running: list[tuple[str, float]]) -> None:
+        """Called in the main process while waiting for worker processes.
+
+        running lists the (test_name, seconds) of the long running tests.
+        """
+
+    def test_result(self, result: TestResult, output: str | None = None,
+                    error: str | None = None,
+                    running: list[tuple[str, float]] | None = None) -> None:
+        """Called in the main process after a test file completed.
+
+        For a test file run in a worker process, output is the output of
+        the worker, error the error of the worker and running as for
+        tests_running().
+        """
 
     def run_finished(self, results: TestResults, state: str) -> None:
         """Called in the main process after each run."""

@@ -11,16 +11,16 @@ from typing import NoReturn
 from test.support import os_helper, MS_WINDOWS, flush_std_streams
 
 from .cmdline import _parse_args, Namespace
+from .console import ConsoleReporter
 from .findtests import findtests, split_test_packages, list_cases, collect_cases
 from .logger import Logger
 from .pgo import setup_pgo_tests
-from .console import ConsoleReporter
 from .reporter import get_reporter
 from .result import TestResult
 from .results import TestResults, EXITCODE_INTERRUPTED
 from .runtests import RunTests, HuntRefleak
 from .setup import setup_process, setup_test_dir
-from .single import run_single_test, PROGRESS_MIN_TIME
+from .single import run_single_test
 from .tsan import setup_tsan_tests, setup_tsan_parallel_tests
 from .utils import (
     StrPath, StrJSON, TestName, TestList, TestTuple, TestFilter,
@@ -68,9 +68,9 @@ class Regrtest:
         self.first_state: str | None = None
 
         # Logger
-        self.logger = Logger(self.results, self.quiet, self.pgo)
+        self.logger = Logger()
         self.reporter = get_reporter(
-            ConsoleReporter(self.logger, ns.print_slow),
+            ConsoleReporter(self.logger, self.results, ns.print_slow),
             junit_filename=ns.xmlpath)
 
         # Actions
@@ -290,7 +290,6 @@ class Regrtest:
             match_tests_dict=match_tests_dict,
             output_on_failure=False,
             final_run=True)
-        self.logger.set_tests(runtests)
         self.reporter.run_started(runtests)
 
         msg = f"Re-running {len(tests)} failed tests in verbose mode"
@@ -376,8 +375,6 @@ class Regrtest:
             result = run_single_test(test_name, runtests)
 
         self.results.accumulate_result(result, runtests)
-        self.reporter.test_result(result)
-
         return result
 
     def _get_mem_usage(self):
@@ -403,12 +400,8 @@ class Regrtest:
             msg += " (timeout: %s)" % format_duration(runtests.timeout)
         self.log(msg)
 
-        tests_iter = runtests.iter_tests()
-        for test_index, test_name in enumerate(tests_iter, 1):
-            start_time = time.perf_counter()
-
-            self.logger.display_progress(test_index, test_name)
-
+        for test_name in runtests.iter_tests():
+            self.reporter.test_started(test_name)
             result = self.run_test(test_name, runtests, tracer)
 
             # Unload the newly imported test modules (best effort finalization)
@@ -424,11 +417,7 @@ class Regrtest:
                 except (KeyError, AttributeError):
                     pass
 
-            text = str(result)
-            test_time = time.perf_counter() - start_time
-            if test_time >= PROGRESS_MIN_TIME:
-                text = f"{text} in {format_duration(test_time)}"
-            self.logger.display_progress(test_index, text)
+            self.reporter.test_result(result)
 
             if result.must_stop(self.fail_fast, self.fail_env_changed):
                 break
@@ -529,7 +518,6 @@ class Regrtest:
                 case_id for _, cases in case_groups for case_id in cases
             )
             runtests = runtests.copy(tests=case_ids, case_groups=case_groups)
-        self.logger.set_tests(runtests)
         self.reporter.run_started(runtests)
 
         if (runtests.hunt_refleak is not None) and (not self.num_workers):

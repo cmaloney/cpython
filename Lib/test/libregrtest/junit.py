@@ -91,7 +91,9 @@ class JUnitReporter(Reporter):
         suite.set("failures", str(len(result.failures)))
         support.junit_xml_list.append(ET.tostring(suite).decode("ascii"))
 
-    def test_result(self, result: TestResult) -> None:
+    def test_result(self, result: TestResult, output: str | None = None,
+                    error: str | None = None,
+                    running: list[tuple[str, float]] | None = None) -> None:
         for xml_data in result.xml_data or ():
             try:
                 self.suites.append(ET.fromstring(xml_data))
