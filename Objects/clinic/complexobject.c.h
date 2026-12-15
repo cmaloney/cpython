@@ -107,7 +107,7 @@ complex_new_impl(PyTypeObject *type, PyObject *real_pos, PyObject *imag_pos,
 
 static PyObject *
 complex_new_helper(PyTypeObject *type, PyObject *const *args,
-    Py_ssize_t nargs, Py_ssize_t nkw, PyObject *kwargs, PyObject *kwnames)
+    Py_ssize_t nargs, PyObject *kwargs, PyObject *kwnames)
 {
     PyObject *return_value = NULL;
     #if defined(Py_BUILD_CORE) && !defined(Py_BUILD_CORE_MODULE)
@@ -138,7 +138,7 @@ complex_new_helper(PyTypeObject *type, PyObject *const *args,
     };
     #undef KWTUPLE
     PyObject *argsbuf[4];
-    Py_ssize_t noptargs = nargs + nkw - 0;
+    Py_ssize_t noptargs = nargs + (kwargs ? PyDict_GET_SIZE(kwargs) : 0) + (kwnames ? PyTuple_GET_SIZE(kwnames) : 0) - 0;
     PyObject *real_pos = NULL;
     PyObject *imag_pos = NULL;
     PyObject *r = NULL;
@@ -181,24 +181,19 @@ static PyObject *
 complex_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
 {
     return complex_new_helper(type, _PyTuple_CAST(args)->ob_item,
-        PyTuple_GET_SIZE(args),
-        kwargs ? PyDict_GET_SIZE(kwargs) : 0,
-        kwargs, NULL);
+        PyTuple_GET_SIZE(args), kwargs, NULL);
 }
 
 static PyObject *
 complex_vectorcall(PyObject *type, PyObject *const *args,
     size_t nargsf, PyObject *kwnames)
 {
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
-
     assert(_PyType_CAST(type)->tp_new == complex_new);
     /* Make sure the type object is immutable: the generated
      * vectorcall doesn't deal e.g. with users reassigning __init__. */
     assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
-    return complex_new_helper(_PyType_CAST(type), args, nargs,
-        kwnames ? PyTuple_GET_SIZE(kwnames) : 0,
-        NULL, kwnames);
+    return complex_new_helper(_PyType_CAST(type), args,
+        PyVectorcall_NARGS(nargsf), NULL, kwnames);
 }
 
 PyDoc_STRVAR(complex_from_number__doc__,
@@ -222,4 +217,4 @@ complex_from_number(PyObject *type, PyObject *number)
 
     return return_value;
 }
-/*[clinic end generated code: output=6cd7ff1f2f3a8154 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=15724e3c58204d3d input=a9049054013a1b77]*/

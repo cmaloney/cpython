@@ -87,44 +87,22 @@ static PyObject *
 tuple_new_impl(PyTypeObject *type, PyObject *iterable);
 
 static PyObject *
-tuple_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
+tuple_new_helper(PyTypeObject *type, PyObject *const *args,
+    Py_ssize_t nargs, PyObject *kwargs, PyObject *kwnames)
 {
     PyObject *return_value = NULL;
-    PyTypeObject *base_tp = &PyTuple_Type;
     PyObject *iterable = NULL;
 
-    if ((type == base_tp || type->tp_init == base_tp->tp_init) &&
-        !_PyArg_NoKeywords("tuple", kwargs)) {
-        goto exit;
-    }
-    if (!_PyArg_CheckPositional("tuple", PyTuple_GET_SIZE(args), 0, 1)) {
-        goto exit;
-    }
-    if (PyTuple_GET_SIZE(args) < 1) {
-        goto skip_optional;
-    }
-    iterable = PyTuple_GET_ITEM(args, 0);
-skip_optional:
-    return_value = tuple_new_impl(type, iterable);
+    if (kwargs || kwnames) {
+        PyTypeObject *base_tp = &PyTuple_Type;
 
-exit:
-    return return_value;
-}
-
-static PyObject *
-tuple_vectorcall(PyObject *type, PyObject *const *args,
-    size_t nargsf, PyObject *kwnames)
-{
-    PyObject *return_value = NULL;
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
-    PyObject *iterable = NULL;
-
-    assert(_PyType_CAST(type)->tp_new == tuple_new);
-    /* Make sure the type object is immutable: the generated
-     * vectorcall doesn't deal e.g. with users reassigning __init__. */
-    assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
-    if (!_PyArg_NoKwnames("tuple", kwnames)) {
-        goto exit;
+        if ((type == base_tp || type->tp_init == base_tp->tp_init) &&
+            !_PyArg_NoKeywords("tuple", kwargs)) {
+            goto exit;
+        }
+        if (!_PyArg_NoKwnames("tuple", kwnames)) {
+            goto exit;
+        }
     }
     if (!_PyArg_CheckPositional("tuple", nargs, 0, 1)) {
         goto exit;
@@ -134,10 +112,29 @@ tuple_vectorcall(PyObject *type, PyObject *const *args,
     }
     iterable = args[0];
 skip_optional:
-    return_value = tuple_new_impl(_PyType_CAST(type), iterable);
+    return_value = tuple_new_impl(type, iterable);
 
 exit:
     return return_value;
+}
+
+static PyObject *
+tuple_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
+{
+    return tuple_new_helper(type, _PyTuple_CAST(args)->ob_item,
+        PyTuple_GET_SIZE(args), kwargs, NULL);
+}
+
+static PyObject *
+tuple_vectorcall(PyObject *type, PyObject *const *args,
+    size_t nargsf, PyObject *kwnames)
+{
+    assert(_PyType_CAST(type)->tp_new == tuple_new);
+    /* Make sure the type object is immutable: the generated
+     * vectorcall doesn't deal e.g. with users reassigning __init__. */
+    assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
+    return tuple_new_helper(_PyType_CAST(type), args,
+        PyVectorcall_NARGS(nargsf), NULL, kwnames);
 }
 
 PyDoc_STRVAR(tuple___getnewargs____doc__,
@@ -156,4 +153,4 @@ tuple___getnewargs__(PyObject *self, PyObject *Py_UNUSED(ignored))
 {
     return tuple___getnewargs___impl((PyTupleObject *)self);
 }
-/*[clinic end generated code: output=1bc2bfc233992933 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=eebc6c685c4cf086 input=a9049054013a1b77]*/

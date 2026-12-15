@@ -19,18 +19,25 @@ static PyObject *
 simplequeue_new_impl(PyTypeObject *type);
 
 static PyObject *
-simplequeue_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
+simplequeue_new_helper(PyTypeObject *type, PyObject *const *args,
+    Py_ssize_t nargs, PyObject *kwargs, PyObject *kwnames)
 {
     PyObject *return_value = NULL;
-    PyTypeObject *base_tp = simplequeue_get_state_by_type(type)->SimpleQueueType;
 
-    if ((type == base_tp || type->tp_init == base_tp->tp_init) &&
-        !_PyArg_NoPositional("SimpleQueue", args)) {
-        goto exit;
-    }
-    if ((type == base_tp || type->tp_init == base_tp->tp_init) &&
-        !_PyArg_NoKeywords("SimpleQueue", kwargs)) {
-        goto exit;
+    if (nargs || kwargs || kwnames) {
+        PyTypeObject *base_tp = simplequeue_get_state_by_type(type)->SimpleQueueType;
+
+        if ((type == base_tp || type->tp_init == base_tp->tp_init) &&
+            !_PyArg_NoPositionalStack("SimpleQueue", nargs)) {
+            goto exit;
+        }
+        if ((type == base_tp || type->tp_init == base_tp->tp_init) &&
+            !_PyArg_NoKeywords("SimpleQueue", kwargs)) {
+            goto exit;
+        }
+        if (!_PyArg_NoKwnames("SimpleQueue", kwnames)) {
+            goto exit;
+        }
     }
     return_value = simplequeue_new_impl(type);
 
@@ -39,24 +46,22 @@ exit:
 }
 
 static PyObject *
+simplequeue_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
+{
+    return simplequeue_new_helper(type, _PyTuple_CAST(args)->ob_item,
+        PyTuple_GET_SIZE(args), kwargs, NULL);
+}
+
+static PyObject *
 simplequeue_vectorcall(PyObject *type, PyObject *const *args,
     size_t nargsf, PyObject *kwnames)
 {
-    PyObject *return_value = NULL;
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
-
     assert(_PyType_CAST(type)->tp_new == simplequeue_new);
     /* Make sure the type object is immutable: the generated
      * vectorcall doesn't deal e.g. with users reassigning __init__. */
     assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
-    if (!_PyArg_NoPositionalStack("SimpleQueue", nargs) ||
-        !_PyArg_NoKwnames("SimpleQueue", kwnames)) {
-        goto exit;
-    }
-    return_value = simplequeue_new_impl(_PyType_CAST(type));
-
-exit:
-    return return_value;
+    return simplequeue_new_helper(_PyType_CAST(type), args,
+        PyVectorcall_NARGS(nargsf), NULL, kwnames);
 }
 
 PyDoc_STRVAR(_queue_SimpleQueue_put__doc__,
@@ -411,4 +416,4 @@ _queue_SimpleQueue___sizeof__(PyObject *self, PyObject *Py_UNUSED(ignored))
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=ab7862d3ec0c03c4 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=2139c9e036970f00 input=a9049054013a1b77]*/

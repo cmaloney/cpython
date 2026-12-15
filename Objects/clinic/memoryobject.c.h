@@ -20,7 +20,7 @@ memoryview_impl(PyTypeObject *type, PyObject *object);
 
 static PyObject *
 memoryview_helper(PyTypeObject *type, PyObject *const *args,
-    Py_ssize_t nargs, Py_ssize_t nkw, PyObject *kwargs, PyObject *kwnames)
+    Py_ssize_t nargs, PyObject *kwargs, PyObject *kwnames)
 {
     PyObject *return_value = NULL;
     #if defined(Py_BUILD_CORE) && !defined(Py_BUILD_CORE_MODULE)
@@ -69,32 +69,19 @@ static PyObject *
 memoryview(PyTypeObject *type, PyObject *args, PyObject *kwargs)
 {
     return memoryview_helper(type, _PyTuple_CAST(args)->ob_item,
-        PyTuple_GET_SIZE(args),
-        kwargs ? PyDict_GET_SIZE(kwargs) : 0,
-        kwargs, NULL);
+        PyTuple_GET_SIZE(args), kwargs, NULL);
 }
 
 static PyObject *
 memoryview_vectorcall(PyObject *type, PyObject *const *args,
     size_t nargsf, PyObject *kwnames)
 {
-    PyObject *return_value = NULL;
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
-    PyObject *object;
-
     assert(_PyType_CAST(type)->tp_new == memoryview);
     /* Make sure the type object is immutable: the generated
      * vectorcall doesn't deal e.g. with users reassigning __init__. */
     assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
-    if (kwnames != NULL || nargs < 1 || nargs > 1) {
-        return memoryview_helper(_PyType_CAST(type), args, nargs,
-            kwnames ? PyTuple_GET_SIZE(kwnames) : 0,
-            NULL, kwnames);
-    }
-    object = args[0];
-    return_value = memoryview_impl(_PyType_CAST(type), object);
-
-    return return_value;
+    return memoryview_helper(_PyType_CAST(type), args,
+        PyVectorcall_NARGS(nargsf), NULL, kwnames);
 }
 
 PyDoc_STRVAR(memoryview__from_flags__doc__,
@@ -578,4 +565,4 @@ skip_optional:
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=7a9860817332cee1 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=8c7d4f5f7db2a08f input=a9049054013a1b77]*/

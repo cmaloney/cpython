@@ -107,7 +107,7 @@ PARSER_PROTOTYPE_KEYWORD: Final[str] = libclinic.normalize_snippet("""
 PARSER_PROTOTYPE_KEYWORD_HELPER: Final[str] = libclinic.normalize_snippet("""
     static {return_type}
     {c_basename}_helper({self_type}{self_name}, PyObject *const *args,
-        Py_ssize_t nargs, Py_ssize_t nkw, PyObject *kwargs, PyObject *kwnames)
+        Py_ssize_t nargs, PyObject *kwargs, PyObject *kwnames)
 """)
 PARSER_PROTOTYPE_VARARGS: Final[str] = libclinic.normalize_snippet("""
     static PyObject *
@@ -230,8 +230,8 @@ GETSETDEF_PROTOTYPE_COMBINE: Final[str] = libclinic.normalize_snippet("""
     #  define {getset_name}_GETSETDEF
     #endif
 """)
-# Every parser body ends with this shape; parser_body() and
-# _assemble_vectorcall() fill the assembly-time markers.
+# Every parser body ends with this shape; parser_body() fills the
+# assembly-time markers.
 PARSER_FINALE_SKELETON: Final[str] = libclinic.normalize_snippet("""
         {modifications}
         {self_alloc}
@@ -247,35 +247,6 @@ PARSER_FINALE_SKELETON: Final[str] = libclinic.normalize_snippet("""
         return {parser_retval};
     }}
 """)
-VECTORCALL_FINALE_MARKERS_NEW: Final[dict[str, str]] = {
-    "init_declarations": "",
-    "self_alloc": "",
-    "impl_call":
-        "{return_value} = {c_basename}_impl({vectorcall_impl_arguments});",
-    "init_result_check": "",
-}
-# METHOD_INIT: Create self through tp_new. In vectorcall we have no tuple of
-# args and want to void constructing one so pass the empty tuple. This is okay
-# for PyType_GenericNew which ignores args.
-VECTORCALL_FINALE_MARKERS_INIT: Final[dict[str, str]] = {
-    "init_declarations": "PyObject *self;\nint _result;",
-    "self_alloc": libclinic.normalize_snippet("""
-        self = _PyType_CAST(type)->tp_new(_PyType_CAST(type),
-            (PyObject *)&_Py_SINGLETON(tuple_empty), NULL);
-        if (self == NULL) {{
-            goto exit;
-        }}
-    """),
-    "impl_call": "_result = {c_basename}_impl({vectorcall_impl_arguments});",
-    "init_result_check": libclinic.normalize_snippet("""
-        if (_result != 0) {{
-            Py_DECREF(self);
-            goto exit;
-        }}
-        return_value = self;
-    """),
-}
-
 
 class ParseArgsCodeGen:
     func: Function
@@ -1016,7 +987,9 @@ class ParseArgsCodeGen:
             return 'nargs', 'args[%s]'
         if vectorcall:
             self.flags = "METH_FASTCALL"
-            self.parser_prototype = PARSER_PROTOTYPE_FASTCALL
+            self.parser_prototype = (PARSER_PROTOTYPE_KEYWORD_HELPER
+                                     if self.is_new_or_init()
+                                     else PARSER_PROTOTYPE_FASTCALL)
             return 'nargs', 'args[%s]'
 
         self.flags = "METH_VARARGS"
@@ -1106,20 +1079,17 @@ class ParseArgsCodeGen:
                 """, indent=4))
         self.parser_body(*parser_code)
 
-    def parse_var_keyword(self, *, vectorcall: bool = False) -> None:
+    def parse_var_keyword(self) -> None:
         self.flags = "METH_VARARGS|METH_KEYWORDS"
-        # The vectorcall gets an array of arguments and kwnames, not a tuple
-        # and a dict: use the converters' vectorcall convention, which handles
-        # that.
-        if vectorcall:
+        if self.func.vectorcall:
+            self.parser_prototype = PARSER_PROTOTYPE_KEYWORD_HELPER
             nargs, argname_fmt = 'nargs', 'args[%d]'
             check, arg = '_PyArg_NoPositionalStack', 'nargs'
-            parser_code = self._vectorcall_type_check()
         else:
             self.parser_prototype = PARSER_PROTOTYPE_KEYWORD
             nargs, argname_fmt = 'PyTuple_GET_SIZE(args)', 'PyTuple_GET_ITEM(args, %d)'
             check, arg = '_PyArg_NoPositional', 'args'
-            parser_code = []
+        parser_code = []
 
         if self.varpos is None and self.min_pos == self.max_pos == 0:
             self.codegen.add_include('pycore_modsupport.h', f'{check}()')
@@ -1133,11 +1103,10 @@ class ParseArgsCodeGen:
 
         pos_code = self._parse_positional_args(
             argname_fmt=argname_fmt, nargs=nargs,
-            limited_capi=self.limited_capi, vectorcall=vectorcall)
+            limited_capi=self.limited_capi, vectorcall=self.func.vectorcall)
         assert pos_code is not None
         parser_code.extend(pos_code)
-        body = self.vectorcall_body if vectorcall else self.parser_body
-        body(*parser_code)
+        self.parser_body(*parser_code)
 
     def use_converters(self) -> None:
         """Prepare for parsing all arguments by a single call.
@@ -1230,18 +1199,16 @@ class ParseArgsCodeGen:
             else:
                 nargs = f"Py_MIN(nargs, {self.max_pos})" if self.max_pos else "0"
 
-            if self.func.vectorcall or self.func.tp_vectorcall:
-                if self.func.tp_vectorcall:
-                    # The __new__ / __init__ helper also gets a dict of
-                    # keyword arguments from the slot.
+            if self.func.vectorcall:
+                nkw = '(kwnames ? PyTuple_GET_SIZE(kwnames) : 0)'
+                if self.is_new_or_init():
                     self.flags = "METH_VARARGS|METH_KEYWORDS"
                     self.parser_prototype = PARSER_PROTOTYPE_KEYWORD_HELPER
-                    nkw = 'nkw'
+                    nkw = f'(kwargs ? PyDict_GET_SIZE(kwargs) : 0) + {nkw}'
                     kwargs = 'kwargs'
                 else:
                     self.flags = "METH_FASTCALL|METH_KEYWORDS"
                     self.parser_prototype = PARSER_PROTOTYPE_FASTCALL_KEYWORDS
-                    nkw = '(kwnames ? PyTuple_GET_SIZE(kwnames) : 0)'
                     kwargs = 'NULL'
                 self.declarations = declare_parser(self.func, codegen=self.codegen)
                 self.declarations += "\nPyObject *argsbuf[%s];" % (len(self.converters) or 1)
@@ -1356,12 +1323,8 @@ class ParseArgsCodeGen:
             if add_label:
                 parser_code.append("%s:" % add_label)
             if self.varpos:
-                # The vectorcall helper gets an array of arguments, not a
-                # tuple: use the converters' vectorcall convention, which
-                # handles that.
-                vectorcall = self.func.tp_vectorcall or self.func.vectorcall
                 parser_code.append(libclinic.normalize_snippet(
-                    self._parse_vararg(vectorcall=vectorcall), indent=4))
+                    self._parse_vararg(vectorcall=self.func.vectorcall), indent=4))
         else:
             self.use_converters()
 
@@ -1434,10 +1397,9 @@ class ParseArgsCodeGen:
         if self.func.kind is METHOD_INIT:
             self.return_value_declaration = "int {parser_retval} = -1;"
 
-        if self.parser_prototype == PARSER_PROTOTYPE_KEYWORD_HELPER:
+        self._new_or_init_parser_body()
+        if self.func.vectorcall:
             self._new_or_init_delegate_to_helper()
-        else:
-            self._new_or_init_parser_body()
 
     def _new_or_init_delegate_to_helper(self) -> None:
         """Change the parser to a helper that call and vectorcall can use.
@@ -1453,15 +1415,15 @@ class ParseArgsCodeGen:
             '{{',
             '    return {c_basename}_helper({self_name}, '
                 '_PyTuple_CAST(args)->ob_item,',
-            '        PyTuple_GET_SIZE(args),',
-            '        kwargs ? PyDict_GET_SIZE(kwargs) : 0,',
-            '        kwargs, NULL);',
+            '        PyTuple_GET_SIZE(args), kwargs, NULL);',
             '}}',
         ])
 
     def _new_or_init_parser_body(self) -> None:
         """Rebuild the parser body with the checks tp_new / tp_init need."""
-        self.parser_prototype = PARSER_PROTOTYPE_KEYWORD
+        self.parser_prototype = (PARSER_PROTOTYPE_KEYWORD_HELPER
+                                 if self.func.vectorcall
+                                 else PARSER_PROTOTYPE_KEYWORD)
 
         fields: list[str] = list(self.parser_body_fields)
         parses_keywords = 'METH_KEYWORDS' in self.flags
@@ -1496,8 +1458,36 @@ class ParseArgsCodeGen:
                         goto exit;
                     }}
                     """, indent=4))
+            if self.func.vectorcall:
+                self._guard_rejections(fields, parses_positional)
 
         self.parser_body(*fields)
+
+    def _guard_rejections(self, fields: list[str],
+                          parses_positional: bool) -> None:
+        self.codegen.add_include('pycore_modsupport.h', '_PyArg_NoKwnames()')
+        rejections = len(fields) - len(self.parser_body_fields)
+        checks = [*fields[:rejections], libclinic.normalize_snippet("""
+            if (!_PyArg_NoKwnames("{name}", kwnames)) {{
+                goto exit;
+            }}
+            """, indent=4)]
+        template: dict[str, str] = {}
+        self.self_parameter_converter.set_type_check(template)
+        if self.declarations:
+            checks.insert(0, '    ' + template['base_type_ptr'] + '\n')
+            self.declarations = ''
+        type_check = template.get('self_type_check', '')
+        body = '\n'.join(checks).replace('{self_type_check}', type_check)
+        body = body.replace('_PyArg_NoPositional("{name}", args)',
+                            '_PyArg_NoPositionalStack("{name}", nargs)')
+        guard = 'kwargs || kwnames'
+        if not parses_positional:
+            guard = 'nargs || ' + guard
+        fields[:rejections] = ['\n'.join([
+            f'    if ({guard}) {{{{',
+            *('    ' + line if line else line for line in body.split('\n')),
+            '    }}'])]
 
     def process_methoddef(self, clang: CLanguage) -> None:
         methoddef_cast_end = ""
@@ -1603,20 +1593,6 @@ class ParseArgsCodeGen:
             assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
             """, indent=4)]
 
-    def _vectorcall_positional(self, *,
-                               arity_checked: bool = False) -> list[str]:
-        """Positional argument parsing for vectorcall.
-
-        arity_checked: Already have a number of arguments check.
-        """
-        pos_code = self._parse_positional_args(
-            argname_fmt='args[%d]', nargs='nargs', limited_capi=False,
-            vectorcall=True)
-        # Converter support was validated when @vectorcall was parsed.
-        assert pos_code is not None
-        if arity_checked:
-            return pos_code
-        return [*self._check_positional('nargs'), *pos_code]
 
     def _assemble_vectorcall(self, preamble: str, fields: tuple[str, ...],
                              finale: str) -> None:
@@ -1626,59 +1602,16 @@ class ParseArgsCodeGen:
         lines = [prototype, preamble, *fields, finale]
 
         if self.func.kind is METHOD_INIT:
-            markers = VECTORCALL_FINALE_MARKERS_INIT
+            init_declarations = "PyObject *self;\nint _result;"
             self.codegen.add_include('pycore_runtime.h', '_Py_SINGLETON()')
         else:
-            markers = VECTORCALL_FINALE_MARKERS_NEW
-        code = libclinic.linear_format("\n".join(lines), **markers)
+            init_declarations = ""
+        code = libclinic.linear_format("\n".join(lines),
+                                       init_declarations=init_declarations)
         self.vectorcall_definition = code
 
-    def vectorcall_body(self, *fields: str) -> None:
-        """Assemble a vectorcall function that parses inline and calls the impl.
-
-        The preamble declares return_value and the per-arg locals, and the
-        finale calls {c_basename}_impl before running the exit/cleanup
-        block.
-        """
-        preamble = libclinic.normalize_snippet("""
-            {{
-                PyObject *return_value = NULL;
-                Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
-                {init_declarations}
-                {declarations}
-                {initializers}
-        """) + "\n"
-        self._assemble_vectorcall(preamble, fields, PARSER_FINALE_SKELETON)
-
-    def parse_vectorcall_pos_only(self) -> None:
-        """All positional sometimes optional arguments."""
-        parser_code = self._vectorcall_type_check()
-        self.codegen.add_include('pycore_modsupport.h',
-                                 '_PyArg_NoKwnames()')
-        parser_code.append(libclinic.normalize_snippet("""
-            if (!_PyArg_NoKwnames("{name}", kwnames)) {{
-                goto exit;
-            }}
-            """, indent=4))
-
-        parser_code.extend(self._vectorcall_positional())
-        self.vectorcall_body(*parser_code)
-
-    def _vectorcall_guarded_delegate(self, condition: str, nkw: str) -> str:
-        """Emit `if (condition) { <delegate to helper> }`."""
-        return libclinic.linear_format(
-            libclinic.normalize_snippet(f"""
-                if ({condition}) {{{{
-                {{delegate}}
-                }}}}
-                """, indent=4),
-            delegate=self._vectorcall_delegate_to_helper(nkw))
-
-    def _vectorcall_delegate_to_helper(self, nkw: str) -> str:
-        """Hand off to the {c_basename}_helper helper and return.
-
-        nkw: Number of keyword arguments.
-        """
+    def _vectorcall_delegate_to_helper(self) -> str:
+        """Hand off to the {c_basename}_helper helper and return."""
         if self.func.kind is METHOD_INIT:
             receiver = "self"
             bind_result = "_result = "
@@ -1701,76 +1634,24 @@ class ParseArgsCodeGen:
             bind_result = "return "
             prologue = epilogue = ""
         helper_call = libclinic.normalize_snippet(f"""
-            {bind_result}{{c_basename}}_helper({receiver}, args, nargs,
-                {nkw},
-                NULL, kwnames);
+            {bind_result}{{c_basename}}_helper({receiver}, args,
+                PyVectorcall_NARGS(nargsf), NULL, kwnames);
         """, indent=4)
         parts = [prologue, helper_call, epilogue]
         return "\n".join(part for part in parts if part)
 
-    def parse_vectorcall_kw_required(self) -> None:
-        """Required keyword arguemnts; always delegate to helper."""
-        parser_code = self._vectorcall_type_check()
-        parser_code.append(self._vectorcall_delegate_to_helper(
-            'kwnames ? PyTuple_GET_SIZE(kwnames) : 0'))
-        preamble = libclinic.normalize_snippet("""
-            {{
-                Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
-                {init_declarations}
-        """) + "\n"
-        self._assemble_vectorcall(preamble, tuple(parser_code), "}}")
-
-    def parse_vectorcall_pos_or_kw(self) -> None:
-        """Optional positional and keyword argument vectorcall.
-
-        Delegate to the helper if keywords present or if position count is out
-        of range. Position count so the error messages match the non-vectorcall.
-        """
-        assert not self.varpos
-        checks = ['kwnames != NULL']
-        if self.min_pos:
-            checks.append(f"nargs < {self.min_pos}")
-        checks.append(f"nargs > {self.max_pos}")
-
-        parser_code = self._vectorcall_type_check()
-        parser_code.append(self._vectorcall_guarded_delegate(
-            " || ".join(checks), 'kwnames ? PyTuple_GET_SIZE(kwnames) : 0'))
-        parser_code.extend(self._vectorcall_positional(arity_checked=True))
-        self.vectorcall_body(*parser_code)
-
-    def parse_vectorcall_no_args(self) -> None:
-        """No keyword or positional arguments."""
-        parser_code = self._vectorcall_type_check()
-        self.codegen.add_include('pycore_modsupport.h',
-                                 '_PyArg_NoPositionalStack()')
-        parser_code.append(libclinic.normalize_snippet("""
-            if (!_PyArg_NoPositionalStack("{name}", nargs) ||
-                !_PyArg_NoKwnames("{name}", kwnames)) {{
-                goto exit;
-            }}
-            """, indent=4))
-        self.vectorcall_body(*parser_code)
-
     def parse_vectorcall(self) -> None:
-        """Generate the vectorcall entry point for __new__ / __init__.
-
-        Dispatch to specific parser-code builders based on parameter shape.
-        """
-        # Branches ordered to mirror parse_args().  The DSL parser rejects
-        # @vectorcall with optional groups, and METH_O never applies to
-        # __new__/__init__.
-        assert not self.has_option_groups()
-        assert not self.use_meth_o()
-        if not self.parameters and not self.varpos and not self.var_keyword:
-            self.parse_vectorcall_no_args()
-        elif self.var_keyword is not None:
-            self.parse_var_keyword(vectorcall=True)
-        elif self.pos_only == len(self.parameters):
-            self.parse_vectorcall_pos_only()
-        elif any(p.is_keyword_only() for p in self.parameters) or self.varpos:
-            self.parse_vectorcall_kw_required()
+        """Generate the vectorcall entry point for __new__ / __init__."""
+        parser_code = self._vectorcall_type_check()
+        parser_code.append(self._vectorcall_delegate_to_helper())
+        if self.func.kind is METHOD_INIT:
+            preamble = libclinic.normalize_snippet("""
+                {{
+                    {init_declarations}
+            """) + "\n"
         else:
-            self.parse_vectorcall_pos_or_kw()
+            preamble = "{{"
+        self._assemble_vectorcall(preamble, tuple(parser_code), "}}")
 
     def parse_args(self, clang: CLanguage) -> dict[str, str]:
         self.select_prototypes()

@@ -9,53 +9,24 @@ slice_new_impl(PyTypeObject *type, PyObject *start, PyObject *stop,
                PyObject *step);
 
 static PyObject *
-slice_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
+slice_new_helper(PyTypeObject *type, PyObject *const *args,
+    Py_ssize_t nargs, PyObject *kwargs, PyObject *kwnames)
 {
     PyObject *return_value = NULL;
-    PyTypeObject *base_tp = &PySlice_Type;
     PyObject *start;
     PyObject *stop = NULL;
     PyObject *step = NULL;
 
-    if ((type == base_tp || type->tp_init == base_tp->tp_init) &&
-        !_PyArg_NoKeywords("slice", kwargs)) {
-        goto exit;
-    }
-    if (!_PyArg_CheckPositional("slice", PyTuple_GET_SIZE(args), 1, 3)) {
-        goto exit;
-    }
-    start = PyTuple_GET_ITEM(args, 0);
-    if (PyTuple_GET_SIZE(args) < 2) {
-        goto skip_optional;
-    }
-    stop = PyTuple_GET_ITEM(args, 1);
-    if (PyTuple_GET_SIZE(args) < 3) {
-        goto skip_optional;
-    }
-    step = PyTuple_GET_ITEM(args, 2);
-skip_optional:
-    return_value = slice_new_impl(type, start, stop, step);
+    if (kwargs || kwnames) {
+        PyTypeObject *base_tp = &PySlice_Type;
 
-exit:
-    return return_value;
-}
-
-static PyObject *
-slice_vectorcall(PyObject *type, PyObject *const *args,
-    size_t nargsf, PyObject *kwnames)
-{
-    PyObject *return_value = NULL;
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
-    PyObject *start;
-    PyObject *stop = NULL;
-    PyObject *step = NULL;
-
-    assert(_PyType_CAST(type)->tp_new == slice_new);
-    /* Make sure the type object is immutable: the generated
-     * vectorcall doesn't deal e.g. with users reassigning __init__. */
-    assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
-    if (!_PyArg_NoKwnames("slice", kwnames)) {
-        goto exit;
+        if ((type == base_tp || type->tp_init == base_tp->tp_init) &&
+            !_PyArg_NoKeywords("slice", kwargs)) {
+            goto exit;
+        }
+        if (!_PyArg_NoKwnames("slice", kwnames)) {
+            goto exit;
+        }
     }
     if (!_PyArg_CheckPositional("slice", nargs, 1, 3)) {
         goto exit;
@@ -70,9 +41,28 @@ slice_vectorcall(PyObject *type, PyObject *const *args,
     }
     step = args[2];
 skip_optional:
-    return_value = slice_new_impl(_PyType_CAST(type), start, stop, step);
+    return_value = slice_new_impl(type, start, stop, step);
 
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=62159046029c6bdf input=a9049054013a1b77]*/
+
+static PyObject *
+slice_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
+{
+    return slice_new_helper(type, _PyTuple_CAST(args)->ob_item,
+        PyTuple_GET_SIZE(args), kwargs, NULL);
+}
+
+static PyObject *
+slice_vectorcall(PyObject *type, PyObject *const *args,
+    size_t nargsf, PyObject *kwnames)
+{
+    assert(_PyType_CAST(type)->tp_new == slice_new);
+    /* Make sure the type object is immutable: the generated
+     * vectorcall doesn't deal e.g. with users reassigning __init__. */
+    assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
+    return slice_new_helper(_PyType_CAST(type), args,
+        PyVectorcall_NARGS(nargsf), NULL, kwnames);
+}
+/*[clinic end generated code: output=c693ce4abc32d838 input=a9049054013a1b77]*/

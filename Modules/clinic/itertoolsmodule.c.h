@@ -36,7 +36,7 @@ batched_new_impl(PyTypeObject *type, PyObject *iterable, Py_ssize_t n,
 
 static PyObject *
 batched_new_helper(PyTypeObject *type, PyObject *const *args,
-    Py_ssize_t nargs, Py_ssize_t nkw, PyObject *kwargs, PyObject *kwnames)
+    Py_ssize_t nargs, PyObject *kwargs, PyObject *kwnames)
 {
     PyObject *return_value = NULL;
     #if defined(Py_BUILD_CORE) && !defined(Py_BUILD_CORE_MODULE)
@@ -67,7 +67,7 @@ batched_new_helper(PyTypeObject *type, PyObject *const *args,
     };
     #undef KWTUPLE
     PyObject *argsbuf[3];
-    Py_ssize_t noptargs = nargs + nkw - 2;
+    Py_ssize_t noptargs = nargs + (kwargs ? PyDict_GET_SIZE(kwargs) : 0) + (kwnames ? PyTuple_GET_SIZE(kwnames) : 0) - 2;
     PyObject *iterable;
     Py_ssize_t n;
     int strict = 0;
@@ -100,24 +100,19 @@ static PyObject *
 batched_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
 {
     return batched_new_helper(type, _PyTuple_CAST(args)->ob_item,
-        PyTuple_GET_SIZE(args),
-        kwargs ? PyDict_GET_SIZE(kwargs) : 0,
-        kwargs, NULL);
+        PyTuple_GET_SIZE(args), kwargs, NULL);
 }
 
 static PyObject *
 batched_vectorcall(PyObject *type, PyObject *const *args,
     size_t nargsf, PyObject *kwnames)
 {
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
-
     assert(_PyType_CAST(type)->tp_new == batched_new);
     /* Make sure the type object is immutable: the generated
      * vectorcall doesn't deal e.g. with users reassigning __init__. */
     assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
-    return batched_new_helper(_PyType_CAST(type), args, nargs,
-        kwnames ? PyTuple_GET_SIZE(kwnames) : 0,
-        NULL, kwnames);
+    return batched_new_helper(_PyType_CAST(type), args,
+        PyVectorcall_NARGS(nargsf), NULL, kwnames);
 }
 
 PyDoc_STRVAR(pairwise_new__doc__,
@@ -132,20 +127,27 @@ static PyObject *
 pairwise_new_impl(PyTypeObject *type, PyObject *iterable);
 
 static PyObject *
-pairwise_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
+pairwise_new_helper(PyTypeObject *type, PyObject *const *args,
+    Py_ssize_t nargs, PyObject *kwargs, PyObject *kwnames)
 {
     PyObject *return_value = NULL;
-    PyTypeObject *base_tp = clinic_state()->pairwise_type;
     PyObject *iterable;
 
-    if ((type == base_tp || type->tp_init == base_tp->tp_init) &&
-        !_PyArg_NoKeywords("pairwise", kwargs)) {
+    if (kwargs || kwnames) {
+        PyTypeObject *base_tp = clinic_state()->pairwise_type;
+
+        if ((type == base_tp || type->tp_init == base_tp->tp_init) &&
+            !_PyArg_NoKeywords("pairwise", kwargs)) {
+            goto exit;
+        }
+        if (!_PyArg_NoKwnames("pairwise", kwnames)) {
+            goto exit;
+        }
+    }
+    if (!_PyArg_CheckPositional("pairwise", nargs, 1, 1)) {
         goto exit;
     }
-    if (!_PyArg_CheckPositional("pairwise", PyTuple_GET_SIZE(args), 1, 1)) {
-        goto exit;
-    }
-    iterable = PyTuple_GET_ITEM(args, 0);
+    iterable = args[0];
     return_value = pairwise_new_impl(type, iterable);
 
 exit:
@@ -153,28 +155,22 @@ exit:
 }
 
 static PyObject *
+pairwise_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
+{
+    return pairwise_new_helper(type, _PyTuple_CAST(args)->ob_item,
+        PyTuple_GET_SIZE(args), kwargs, NULL);
+}
+
+static PyObject *
 pairwise_vectorcall(PyObject *type, PyObject *const *args,
     size_t nargsf, PyObject *kwnames)
 {
-    PyObject *return_value = NULL;
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
-    PyObject *iterable;
-
     assert(_PyType_CAST(type)->tp_new == pairwise_new);
     /* Make sure the type object is immutable: the generated
      * vectorcall doesn't deal e.g. with users reassigning __init__. */
     assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
-    if (!_PyArg_NoKwnames("pairwise", kwnames)) {
-        goto exit;
-    }
-    if (!_PyArg_CheckPositional("pairwise", nargs, 1, 1)) {
-        goto exit;
-    }
-    iterable = args[0];
-    return_value = pairwise_new_impl(_PyType_CAST(type), iterable);
-
-exit:
-    return return_value;
+    return pairwise_new_helper(_PyType_CAST(type), args,
+        PyVectorcall_NARGS(nargsf), NULL, kwnames);
 }
 
 PyDoc_STRVAR(itertools_groupby__doc__,
@@ -195,7 +191,7 @@ itertools_groupby_impl(PyTypeObject *type, PyObject *it, PyObject *keyfunc);
 
 static PyObject *
 itertools_groupby_helper(PyTypeObject *type, PyObject *const *args,
-    Py_ssize_t nargs, Py_ssize_t nkw, PyObject *kwargs, PyObject *kwnames)
+    Py_ssize_t nargs, PyObject *kwargs, PyObject *kwnames)
 {
     PyObject *return_value = NULL;
     #if defined(Py_BUILD_CORE) && !defined(Py_BUILD_CORE_MODULE)
@@ -226,7 +222,7 @@ itertools_groupby_helper(PyTypeObject *type, PyObject *const *args,
     };
     #undef KWTUPLE
     PyObject *argsbuf[2];
-    Py_ssize_t noptargs = nargs + nkw - 1;
+    Py_ssize_t noptargs = nargs + (kwargs ? PyDict_GET_SIZE(kwargs) : 0) + (kwnames ? PyTuple_GET_SIZE(kwnames) : 0) - 1;
     PyObject *it;
     PyObject *keyfunc = Py_None;
 
@@ -251,38 +247,19 @@ static PyObject *
 itertools_groupby(PyTypeObject *type, PyObject *args, PyObject *kwargs)
 {
     return itertools_groupby_helper(type, _PyTuple_CAST(args)->ob_item,
-        PyTuple_GET_SIZE(args),
-        kwargs ? PyDict_GET_SIZE(kwargs) : 0,
-        kwargs, NULL);
+        PyTuple_GET_SIZE(args), kwargs, NULL);
 }
 
 static PyObject *
 itertools_groupby_vectorcall(PyObject *type, PyObject *const *args,
     size_t nargsf, PyObject *kwnames)
 {
-    PyObject *return_value = NULL;
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
-    PyObject *it;
-    PyObject *keyfunc = Py_None;
-
     assert(_PyType_CAST(type)->tp_new == itertools_groupby);
     /* Make sure the type object is immutable: the generated
      * vectorcall doesn't deal e.g. with users reassigning __init__. */
     assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
-    if (kwnames != NULL || nargs < 1 || nargs > 2) {
-        return itertools_groupby_helper(_PyType_CAST(type), args, nargs,
-            kwnames ? PyTuple_GET_SIZE(kwnames) : 0,
-            NULL, kwnames);
-    }
-    it = args[0];
-    if (nargs < 2) {
-        goto skip_optional;
-    }
-    keyfunc = args[1];
-skip_optional:
-    return_value = itertools_groupby_impl(_PyType_CAST(type), it, keyfunc);
-
-    return return_value;
+    return itertools_groupby_helper(_PyType_CAST(type), args,
+        PyVectorcall_NARGS(nargsf), NULL, kwnames);
 }
 
 static PyObject *
@@ -327,50 +304,24 @@ itertools_teedataobject_impl(PyTypeObject *type, PyObject *it,
                              PyObject *values, PyObject *next);
 
 static PyObject *
-itertools_teedataobject(PyTypeObject *type, PyObject *args, PyObject *kwargs)
+itertools_teedataobject_helper(PyTypeObject *type, PyObject *const *args,
+    Py_ssize_t nargs, PyObject *kwargs, PyObject *kwnames)
 {
     PyObject *return_value = NULL;
-    PyTypeObject *base_tp = clinic_state()->teedataobject_type;
     PyObject *it;
     PyObject *values;
     PyObject *next;
 
-    if ((type == base_tp || type->tp_init == base_tp->tp_init) &&
-        !_PyArg_NoKeywords("teedataobject", kwargs)) {
-        goto exit;
-    }
-    if (!_PyArg_CheckPositional("teedataobject", PyTuple_GET_SIZE(args), 3, 3)) {
-        goto exit;
-    }
-    it = PyTuple_GET_ITEM(args, 0);
-    if (!PyList_Check(PyTuple_GET_ITEM(args, 1))) {
-        _PyArg_BadArgument("teedataobject", "argument 2", "list", PyTuple_GET_ITEM(args, 1));
-        goto exit;
-    }
-    values = PyTuple_GET_ITEM(args, 1);
-    next = PyTuple_GET_ITEM(args, 2);
-    return_value = itertools_teedataobject_impl(type, it, values, next);
+    if (kwargs || kwnames) {
+        PyTypeObject *base_tp = clinic_state()->teedataobject_type;
 
-exit:
-    return return_value;
-}
-
-static PyObject *
-itertools_teedataobject_vectorcall(PyObject *type, PyObject *const *args,
-    size_t nargsf, PyObject *kwnames)
-{
-    PyObject *return_value = NULL;
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
-    PyObject *it;
-    PyObject *values;
-    PyObject *next;
-
-    assert(_PyType_CAST(type)->tp_new == itertools_teedataobject);
-    /* Make sure the type object is immutable: the generated
-     * vectorcall doesn't deal e.g. with users reassigning __init__. */
-    assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
-    if (!_PyArg_NoKwnames("teedataobject", kwnames)) {
-        goto exit;
+        if ((type == base_tp || type->tp_init == base_tp->tp_init) &&
+            !_PyArg_NoKeywords("teedataobject", kwargs)) {
+            goto exit;
+        }
+        if (!_PyArg_NoKwnames("teedataobject", kwnames)) {
+            goto exit;
+        }
     }
     if (!_PyArg_CheckPositional("teedataobject", nargs, 3, 3)) {
         goto exit;
@@ -382,10 +333,29 @@ itertools_teedataobject_vectorcall(PyObject *type, PyObject *const *args,
     }
     values = args[1];
     next = args[2];
-    return_value = itertools_teedataobject_impl(_PyType_CAST(type), it, values, next);
+    return_value = itertools_teedataobject_impl(type, it, values, next);
 
 exit:
     return return_value;
+}
+
+static PyObject *
+itertools_teedataobject(PyTypeObject *type, PyObject *args, PyObject *kwargs)
+{
+    return itertools_teedataobject_helper(type, _PyTuple_CAST(args)->ob_item,
+        PyTuple_GET_SIZE(args), kwargs, NULL);
+}
+
+static PyObject *
+itertools_teedataobject_vectorcall(PyObject *type, PyObject *const *args,
+    size_t nargsf, PyObject *kwnames)
+{
+    assert(_PyType_CAST(type)->tp_new == itertools_teedataobject);
+    /* Make sure the type object is immutable: the generated
+     * vectorcall doesn't deal e.g. with users reassigning __init__. */
+    assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
+    return itertools_teedataobject_helper(_PyType_CAST(type), args,
+        PyVectorcall_NARGS(nargsf), NULL, kwnames);
 }
 
 PyDoc_STRVAR(itertools__tee__doc__,
@@ -470,20 +440,27 @@ static PyObject *
 itertools_cycle_impl(PyTypeObject *type, PyObject *iterable);
 
 static PyObject *
-itertools_cycle(PyTypeObject *type, PyObject *args, PyObject *kwargs)
+itertools_cycle_helper(PyTypeObject *type, PyObject *const *args,
+    Py_ssize_t nargs, PyObject *kwargs, PyObject *kwnames)
 {
     PyObject *return_value = NULL;
-    PyTypeObject *base_tp = clinic_state()->cycle_type;
     PyObject *iterable;
 
-    if ((type == base_tp || type->tp_init == base_tp->tp_init) &&
-        !_PyArg_NoKeywords("cycle", kwargs)) {
+    if (kwargs || kwnames) {
+        PyTypeObject *base_tp = clinic_state()->cycle_type;
+
+        if ((type == base_tp || type->tp_init == base_tp->tp_init) &&
+            !_PyArg_NoKeywords("cycle", kwargs)) {
+            goto exit;
+        }
+        if (!_PyArg_NoKwnames("cycle", kwnames)) {
+            goto exit;
+        }
+    }
+    if (!_PyArg_CheckPositional("cycle", nargs, 1, 1)) {
         goto exit;
     }
-    if (!_PyArg_CheckPositional("cycle", PyTuple_GET_SIZE(args), 1, 1)) {
-        goto exit;
-    }
-    iterable = PyTuple_GET_ITEM(args, 0);
+    iterable = args[0];
     return_value = itertools_cycle_impl(type, iterable);
 
 exit:
@@ -491,28 +468,22 @@ exit:
 }
 
 static PyObject *
+itertools_cycle(PyTypeObject *type, PyObject *args, PyObject *kwargs)
+{
+    return itertools_cycle_helper(type, _PyTuple_CAST(args)->ob_item,
+        PyTuple_GET_SIZE(args), kwargs, NULL);
+}
+
+static PyObject *
 itertools_cycle_vectorcall(PyObject *type, PyObject *const *args,
     size_t nargsf, PyObject *kwnames)
 {
-    PyObject *return_value = NULL;
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
-    PyObject *iterable;
-
     assert(_PyType_CAST(type)->tp_new == itertools_cycle);
     /* Make sure the type object is immutable: the generated
      * vectorcall doesn't deal e.g. with users reassigning __init__. */
     assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
-    if (!_PyArg_NoKwnames("cycle", kwnames)) {
-        goto exit;
-    }
-    if (!_PyArg_CheckPositional("cycle", nargs, 1, 1)) {
-        goto exit;
-    }
-    iterable = args[0];
-    return_value = itertools_cycle_impl(_PyType_CAST(type), iterable);
-
-exit:
-    return return_value;
+    return itertools_cycle_helper(_PyType_CAST(type), args,
+        PyVectorcall_NARGS(nargsf), NULL, kwnames);
 }
 
 PyDoc_STRVAR(itertools_dropwhile__doc__,
@@ -527,22 +498,29 @@ static PyObject *
 itertools_dropwhile_impl(PyTypeObject *type, PyObject *func, PyObject *seq);
 
 static PyObject *
-itertools_dropwhile(PyTypeObject *type, PyObject *args, PyObject *kwargs)
+itertools_dropwhile_helper(PyTypeObject *type, PyObject *const *args,
+    Py_ssize_t nargs, PyObject *kwargs, PyObject *kwnames)
 {
     PyObject *return_value = NULL;
-    PyTypeObject *base_tp = clinic_state()->dropwhile_type;
     PyObject *func;
     PyObject *seq;
 
-    if ((type == base_tp || type->tp_init == base_tp->tp_init) &&
-        !_PyArg_NoKeywords("dropwhile", kwargs)) {
+    if (kwargs || kwnames) {
+        PyTypeObject *base_tp = clinic_state()->dropwhile_type;
+
+        if ((type == base_tp || type->tp_init == base_tp->tp_init) &&
+            !_PyArg_NoKeywords("dropwhile", kwargs)) {
+            goto exit;
+        }
+        if (!_PyArg_NoKwnames("dropwhile", kwnames)) {
+            goto exit;
+        }
+    }
+    if (!_PyArg_CheckPositional("dropwhile", nargs, 2, 2)) {
         goto exit;
     }
-    if (!_PyArg_CheckPositional("dropwhile", PyTuple_GET_SIZE(args), 2, 2)) {
-        goto exit;
-    }
-    func = PyTuple_GET_ITEM(args, 0);
-    seq = PyTuple_GET_ITEM(args, 1);
+    func = args[0];
+    seq = args[1];
     return_value = itertools_dropwhile_impl(type, func, seq);
 
 exit:
@@ -550,30 +528,22 @@ exit:
 }
 
 static PyObject *
+itertools_dropwhile(PyTypeObject *type, PyObject *args, PyObject *kwargs)
+{
+    return itertools_dropwhile_helper(type, _PyTuple_CAST(args)->ob_item,
+        PyTuple_GET_SIZE(args), kwargs, NULL);
+}
+
+static PyObject *
 itertools_dropwhile_vectorcall(PyObject *type, PyObject *const *args,
     size_t nargsf, PyObject *kwnames)
 {
-    PyObject *return_value = NULL;
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
-    PyObject *func;
-    PyObject *seq;
-
     assert(_PyType_CAST(type)->tp_new == itertools_dropwhile);
     /* Make sure the type object is immutable: the generated
      * vectorcall doesn't deal e.g. with users reassigning __init__. */
     assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
-    if (!_PyArg_NoKwnames("dropwhile", kwnames)) {
-        goto exit;
-    }
-    if (!_PyArg_CheckPositional("dropwhile", nargs, 2, 2)) {
-        goto exit;
-    }
-    func = args[0];
-    seq = args[1];
-    return_value = itertools_dropwhile_impl(_PyType_CAST(type), func, seq);
-
-exit:
-    return return_value;
+    return itertools_dropwhile_helper(_PyType_CAST(type), args,
+        PyVectorcall_NARGS(nargsf), NULL, kwnames);
 }
 
 PyDoc_STRVAR(itertools_takewhile__doc__,
@@ -586,22 +556,29 @@ static PyObject *
 itertools_takewhile_impl(PyTypeObject *type, PyObject *func, PyObject *seq);
 
 static PyObject *
-itertools_takewhile(PyTypeObject *type, PyObject *args, PyObject *kwargs)
+itertools_takewhile_helper(PyTypeObject *type, PyObject *const *args,
+    Py_ssize_t nargs, PyObject *kwargs, PyObject *kwnames)
 {
     PyObject *return_value = NULL;
-    PyTypeObject *base_tp = clinic_state()->takewhile_type;
     PyObject *func;
     PyObject *seq;
 
-    if ((type == base_tp || type->tp_init == base_tp->tp_init) &&
-        !_PyArg_NoKeywords("takewhile", kwargs)) {
+    if (kwargs || kwnames) {
+        PyTypeObject *base_tp = clinic_state()->takewhile_type;
+
+        if ((type == base_tp || type->tp_init == base_tp->tp_init) &&
+            !_PyArg_NoKeywords("takewhile", kwargs)) {
+            goto exit;
+        }
+        if (!_PyArg_NoKwnames("takewhile", kwnames)) {
+            goto exit;
+        }
+    }
+    if (!_PyArg_CheckPositional("takewhile", nargs, 2, 2)) {
         goto exit;
     }
-    if (!_PyArg_CheckPositional("takewhile", PyTuple_GET_SIZE(args), 2, 2)) {
-        goto exit;
-    }
-    func = PyTuple_GET_ITEM(args, 0);
-    seq = PyTuple_GET_ITEM(args, 1);
+    func = args[0];
+    seq = args[1];
     return_value = itertools_takewhile_impl(type, func, seq);
 
 exit:
@@ -609,30 +586,22 @@ exit:
 }
 
 static PyObject *
+itertools_takewhile(PyTypeObject *type, PyObject *args, PyObject *kwargs)
+{
+    return itertools_takewhile_helper(type, _PyTuple_CAST(args)->ob_item,
+        PyTuple_GET_SIZE(args), kwargs, NULL);
+}
+
+static PyObject *
 itertools_takewhile_vectorcall(PyObject *type, PyObject *const *args,
     size_t nargsf, PyObject *kwnames)
 {
-    PyObject *return_value = NULL;
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
-    PyObject *func;
-    PyObject *seq;
-
     assert(_PyType_CAST(type)->tp_new == itertools_takewhile);
     /* Make sure the type object is immutable: the generated
      * vectorcall doesn't deal e.g. with users reassigning __init__. */
     assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
-    if (!_PyArg_NoKwnames("takewhile", kwnames)) {
-        goto exit;
-    }
-    if (!_PyArg_CheckPositional("takewhile", nargs, 2, 2)) {
-        goto exit;
-    }
-    func = args[0];
-    seq = args[1];
-    return_value = itertools_takewhile_impl(_PyType_CAST(type), func, seq);
-
-exit:
-    return return_value;
+    return itertools_takewhile_helper(_PyType_CAST(type), args,
+        PyVectorcall_NARGS(nargsf), NULL, kwnames);
 }
 
 PyDoc_STRVAR(itertools_starmap__doc__,
@@ -645,22 +614,29 @@ static PyObject *
 itertools_starmap_impl(PyTypeObject *type, PyObject *func, PyObject *seq);
 
 static PyObject *
-itertools_starmap(PyTypeObject *type, PyObject *args, PyObject *kwargs)
+itertools_starmap_helper(PyTypeObject *type, PyObject *const *args,
+    Py_ssize_t nargs, PyObject *kwargs, PyObject *kwnames)
 {
     PyObject *return_value = NULL;
-    PyTypeObject *base_tp = clinic_state()->starmap_type;
     PyObject *func;
     PyObject *seq;
 
-    if ((type == base_tp || type->tp_init == base_tp->tp_init) &&
-        !_PyArg_NoKeywords("starmap", kwargs)) {
+    if (kwargs || kwnames) {
+        PyTypeObject *base_tp = clinic_state()->starmap_type;
+
+        if ((type == base_tp || type->tp_init == base_tp->tp_init) &&
+            !_PyArg_NoKeywords("starmap", kwargs)) {
+            goto exit;
+        }
+        if (!_PyArg_NoKwnames("starmap", kwnames)) {
+            goto exit;
+        }
+    }
+    if (!_PyArg_CheckPositional("starmap", nargs, 2, 2)) {
         goto exit;
     }
-    if (!_PyArg_CheckPositional("starmap", PyTuple_GET_SIZE(args), 2, 2)) {
-        goto exit;
-    }
-    func = PyTuple_GET_ITEM(args, 0);
-    seq = PyTuple_GET_ITEM(args, 1);
+    func = args[0];
+    seq = args[1];
     return_value = itertools_starmap_impl(type, func, seq);
 
 exit:
@@ -668,30 +644,22 @@ exit:
 }
 
 static PyObject *
+itertools_starmap(PyTypeObject *type, PyObject *args, PyObject *kwargs)
+{
+    return itertools_starmap_helper(type, _PyTuple_CAST(args)->ob_item,
+        PyTuple_GET_SIZE(args), kwargs, NULL);
+}
+
+static PyObject *
 itertools_starmap_vectorcall(PyObject *type, PyObject *const *args,
     size_t nargsf, PyObject *kwnames)
 {
-    PyObject *return_value = NULL;
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
-    PyObject *func;
-    PyObject *seq;
-
     assert(_PyType_CAST(type)->tp_new == itertools_starmap);
     /* Make sure the type object is immutable: the generated
      * vectorcall doesn't deal e.g. with users reassigning __init__. */
     assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
-    if (!_PyArg_NoKwnames("starmap", kwnames)) {
-        goto exit;
-    }
-    if (!_PyArg_CheckPositional("starmap", nargs, 2, 2)) {
-        goto exit;
-    }
-    func = args[0];
-    seq = args[1];
-    return_value = itertools_starmap_impl(_PyType_CAST(type), func, seq);
-
-exit:
-    return return_value;
+    return itertools_starmap_helper(_PyType_CAST(type), args,
+        PyVectorcall_NARGS(nargsf), NULL, kwnames);
 }
 
 PyDoc_STRVAR(itertools_chain_from_iterable__doc__,
@@ -760,7 +728,7 @@ itertools_combinations_impl(PyTypeObject *type, PyObject *iterable,
 
 static PyObject *
 itertools_combinations_helper(PyTypeObject *type, PyObject *const *args,
-    Py_ssize_t nargs, Py_ssize_t nkw, PyObject *kwargs, PyObject *kwnames)
+    Py_ssize_t nargs, PyObject *kwargs, PyObject *kwnames)
 {
     PyObject *return_value = NULL;
     #if defined(Py_BUILD_CORE) && !defined(Py_BUILD_CORE_MODULE)
@@ -819,43 +787,19 @@ static PyObject *
 itertools_combinations(PyTypeObject *type, PyObject *args, PyObject *kwargs)
 {
     return itertools_combinations_helper(type, _PyTuple_CAST(args)->ob_item,
-        PyTuple_GET_SIZE(args),
-        kwargs ? PyDict_GET_SIZE(kwargs) : 0,
-        kwargs, NULL);
+        PyTuple_GET_SIZE(args), kwargs, NULL);
 }
 
 static PyObject *
 itertools_combinations_vectorcall(PyObject *type, PyObject *const *args,
     size_t nargsf, PyObject *kwnames)
 {
-    PyObject *return_value = NULL;
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
-    PyObject *iterable;
-    Py_ssize_t r;
-
     assert(_PyType_CAST(type)->tp_new == itertools_combinations);
     /* Make sure the type object is immutable: the generated
      * vectorcall doesn't deal e.g. with users reassigning __init__. */
     assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
-    if (kwnames != NULL || nargs < 2 || nargs > 2) {
-        return itertools_combinations_helper(_PyType_CAST(type), args, nargs,
-            kwnames ? PyTuple_GET_SIZE(kwnames) : 0,
-            NULL, kwnames);
-    }
-    iterable = args[0];
-    r = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
-    if (r == -1 && PyErr_Occurred()) {
-        goto exit;
-    }
-        if (r < 0) {
-            PyErr_SetString(PyExc_ValueError,
-                            "r cannot be negative");
-            goto exit;
-        }
-    return_value = itertools_combinations_impl(_PyType_CAST(type), iterable, r);
-
-exit:
-    return return_value;
+    return itertools_combinations_helper(_PyType_CAST(type), args,
+        PyVectorcall_NARGS(nargsf), NULL, kwnames);
 }
 
 static PyObject *
@@ -888,7 +832,7 @@ itertools_combinations_with_replacement_impl(PyTypeObject *type,
 
 static PyObject *
 itertools_combinations_with_replacement_helper(PyTypeObject *type, PyObject *const *args,
-    Py_ssize_t nargs, Py_ssize_t nkw, PyObject *kwargs, PyObject *kwnames)
+    Py_ssize_t nargs, PyObject *kwargs, PyObject *kwnames)
 {
     PyObject *return_value = NULL;
     #if defined(Py_BUILD_CORE) && !defined(Py_BUILD_CORE_MODULE)
@@ -947,43 +891,19 @@ static PyObject *
 itertools_combinations_with_replacement(PyTypeObject *type, PyObject *args, PyObject *kwargs)
 {
     return itertools_combinations_with_replacement_helper(type, _PyTuple_CAST(args)->ob_item,
-        PyTuple_GET_SIZE(args),
-        kwargs ? PyDict_GET_SIZE(kwargs) : 0,
-        kwargs, NULL);
+        PyTuple_GET_SIZE(args), kwargs, NULL);
 }
 
 static PyObject *
 itertools_combinations_with_replacement_vectorcall(PyObject *type, PyObject *const *args,
     size_t nargsf, PyObject *kwnames)
 {
-    PyObject *return_value = NULL;
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
-    PyObject *iterable;
-    Py_ssize_t r;
-
     assert(_PyType_CAST(type)->tp_new == itertools_combinations_with_replacement);
     /* Make sure the type object is immutable: the generated
      * vectorcall doesn't deal e.g. with users reassigning __init__. */
     assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
-    if (kwnames != NULL || nargs < 2 || nargs > 2) {
-        return itertools_combinations_with_replacement_helper(_PyType_CAST(type), args, nargs,
-            kwnames ? PyTuple_GET_SIZE(kwnames) : 0,
-            NULL, kwnames);
-    }
-    iterable = args[0];
-    r = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
-    if (r == -1 && PyErr_Occurred()) {
-        goto exit;
-    }
-        if (r < 0) {
-            PyErr_SetString(PyExc_ValueError,
-                            "r cannot be negative");
-            goto exit;
-        }
-    return_value = itertools_combinations_with_replacement_impl(_PyType_CAST(type), iterable, r);
-
-exit:
-    return return_value;
+    return itertools_combinations_with_replacement_helper(_PyType_CAST(type), args,
+        PyVectorcall_NARGS(nargsf), NULL, kwnames);
 }
 
 static PyObject *
@@ -1015,7 +935,7 @@ itertools_permutations_impl(PyTypeObject *type, PyObject *iterable,
 
 static PyObject *
 itertools_permutations_helper(PyTypeObject *type, PyObject *const *args,
-    Py_ssize_t nargs, Py_ssize_t nkw, PyObject *kwargs, PyObject *kwnames)
+    Py_ssize_t nargs, PyObject *kwargs, PyObject *kwnames)
 {
     PyObject *return_value = NULL;
     #if defined(Py_BUILD_CORE) && !defined(Py_BUILD_CORE_MODULE)
@@ -1046,7 +966,7 @@ itertools_permutations_helper(PyTypeObject *type, PyObject *const *args,
     };
     #undef KWTUPLE
     PyObject *argsbuf[2];
-    Py_ssize_t noptargs = nargs + nkw - 1;
+    Py_ssize_t noptargs = nargs + (kwargs ? PyDict_GET_SIZE(kwargs) : 0) + (kwnames ? PyTuple_GET_SIZE(kwnames) : 0) - 1;
     PyObject *iterable;
     PyObject *robj = Py_None;
 
@@ -1071,38 +991,19 @@ static PyObject *
 itertools_permutations(PyTypeObject *type, PyObject *args, PyObject *kwargs)
 {
     return itertools_permutations_helper(type, _PyTuple_CAST(args)->ob_item,
-        PyTuple_GET_SIZE(args),
-        kwargs ? PyDict_GET_SIZE(kwargs) : 0,
-        kwargs, NULL);
+        PyTuple_GET_SIZE(args), kwargs, NULL);
 }
 
 static PyObject *
 itertools_permutations_vectorcall(PyObject *type, PyObject *const *args,
     size_t nargsf, PyObject *kwnames)
 {
-    PyObject *return_value = NULL;
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
-    PyObject *iterable;
-    PyObject *robj = Py_None;
-
     assert(_PyType_CAST(type)->tp_new == itertools_permutations);
     /* Make sure the type object is immutable: the generated
      * vectorcall doesn't deal e.g. with users reassigning __init__. */
     assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
-    if (kwnames != NULL || nargs < 1 || nargs > 2) {
-        return itertools_permutations_helper(_PyType_CAST(type), args, nargs,
-            kwnames ? PyTuple_GET_SIZE(kwnames) : 0,
-            NULL, kwnames);
-    }
-    iterable = args[0];
-    if (nargs < 2) {
-        goto skip_optional;
-    }
-    robj = args[1];
-skip_optional:
-    return_value = itertools_permutations_impl(_PyType_CAST(type), iterable, robj);
-
-    return return_value;
+    return itertools_permutations_helper(_PyType_CAST(type), args,
+        PyVectorcall_NARGS(nargsf), NULL, kwnames);
 }
 
 static PyObject *
@@ -1132,7 +1033,7 @@ itertools_accumulate_impl(PyTypeObject *type, PyObject *iterable,
 
 static PyObject *
 itertools_accumulate_helper(PyTypeObject *type, PyObject *const *args,
-    Py_ssize_t nargs, Py_ssize_t nkw, PyObject *kwargs, PyObject *kwnames)
+    Py_ssize_t nargs, PyObject *kwargs, PyObject *kwnames)
 {
     PyObject *return_value = NULL;
     #if defined(Py_BUILD_CORE) && !defined(Py_BUILD_CORE_MODULE)
@@ -1163,7 +1064,7 @@ itertools_accumulate_helper(PyTypeObject *type, PyObject *const *args,
     };
     #undef KWTUPLE
     PyObject *argsbuf[3];
-    Py_ssize_t noptargs = nargs + nkw - 1;
+    Py_ssize_t noptargs = nargs + (kwargs ? PyDict_GET_SIZE(kwargs) : 0) + (kwnames ? PyTuple_GET_SIZE(kwnames) : 0) - 1;
     PyObject *iterable;
     PyObject *binop = Py_None;
     PyObject *initial = Py_None;
@@ -1199,24 +1100,19 @@ static PyObject *
 itertools_accumulate(PyTypeObject *type, PyObject *args, PyObject *kwargs)
 {
     return itertools_accumulate_helper(type, _PyTuple_CAST(args)->ob_item,
-        PyTuple_GET_SIZE(args),
-        kwargs ? PyDict_GET_SIZE(kwargs) : 0,
-        kwargs, NULL);
+        PyTuple_GET_SIZE(args), kwargs, NULL);
 }
 
 static PyObject *
 itertools_accumulate_vectorcall(PyObject *type, PyObject *const *args,
     size_t nargsf, PyObject *kwnames)
 {
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
-
     assert(_PyType_CAST(type)->tp_new == itertools_accumulate);
     /* Make sure the type object is immutable: the generated
      * vectorcall doesn't deal e.g. with users reassigning __init__. */
     assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
-    return itertools_accumulate_helper(_PyType_CAST(type), args, nargs,
-        kwnames ? PyTuple_GET_SIZE(kwnames) : 0,
-        NULL, kwnames);
+    return itertools_accumulate_helper(_PyType_CAST(type), args,
+        PyVectorcall_NARGS(nargsf), NULL, kwnames);
 }
 
 static PyObject *
@@ -1248,7 +1144,7 @@ itertools_compress_impl(PyTypeObject *type, PyObject *seq1, PyObject *seq2);
 
 static PyObject *
 itertools_compress_helper(PyTypeObject *type, PyObject *const *args,
-    Py_ssize_t nargs, Py_ssize_t nkw, PyObject *kwargs, PyObject *kwnames)
+    Py_ssize_t nargs, PyObject *kwargs, PyObject *kwnames)
 {
     PyObject *return_value = NULL;
     #if defined(Py_BUILD_CORE) && !defined(Py_BUILD_CORE_MODULE)
@@ -1299,34 +1195,19 @@ static PyObject *
 itertools_compress(PyTypeObject *type, PyObject *args, PyObject *kwargs)
 {
     return itertools_compress_helper(type, _PyTuple_CAST(args)->ob_item,
-        PyTuple_GET_SIZE(args),
-        kwargs ? PyDict_GET_SIZE(kwargs) : 0,
-        kwargs, NULL);
+        PyTuple_GET_SIZE(args), kwargs, NULL);
 }
 
 static PyObject *
 itertools_compress_vectorcall(PyObject *type, PyObject *const *args,
     size_t nargsf, PyObject *kwnames)
 {
-    PyObject *return_value = NULL;
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
-    PyObject *seq1;
-    PyObject *seq2;
-
     assert(_PyType_CAST(type)->tp_new == itertools_compress);
     /* Make sure the type object is immutable: the generated
      * vectorcall doesn't deal e.g. with users reassigning __init__. */
     assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
-    if (kwnames != NULL || nargs < 2 || nargs > 2) {
-        return itertools_compress_helper(_PyType_CAST(type), args, nargs,
-            kwnames ? PyTuple_GET_SIZE(kwnames) : 0,
-            NULL, kwnames);
-    }
-    seq1 = args[0];
-    seq2 = args[1];
-    return_value = itertools_compress_impl(_PyType_CAST(type), seq1, seq2);
-
-    return return_value;
+    return itertools_compress_helper(_PyType_CAST(type), args,
+        PyVectorcall_NARGS(nargsf), NULL, kwnames);
 }
 
 PyDoc_STRVAR(itertools_filterfalse__doc__,
@@ -1341,22 +1222,29 @@ static PyObject *
 itertools_filterfalse_impl(PyTypeObject *type, PyObject *func, PyObject *seq);
 
 static PyObject *
-itertools_filterfalse(PyTypeObject *type, PyObject *args, PyObject *kwargs)
+itertools_filterfalse_helper(PyTypeObject *type, PyObject *const *args,
+    Py_ssize_t nargs, PyObject *kwargs, PyObject *kwnames)
 {
     PyObject *return_value = NULL;
-    PyTypeObject *base_tp = clinic_state()->filterfalse_type;
     PyObject *func;
     PyObject *seq;
 
-    if ((type == base_tp || type->tp_init == base_tp->tp_init) &&
-        !_PyArg_NoKeywords("filterfalse", kwargs)) {
+    if (kwargs || kwnames) {
+        PyTypeObject *base_tp = clinic_state()->filterfalse_type;
+
+        if ((type == base_tp || type->tp_init == base_tp->tp_init) &&
+            !_PyArg_NoKeywords("filterfalse", kwargs)) {
+            goto exit;
+        }
+        if (!_PyArg_NoKwnames("filterfalse", kwnames)) {
+            goto exit;
+        }
+    }
+    if (!_PyArg_CheckPositional("filterfalse", nargs, 2, 2)) {
         goto exit;
     }
-    if (!_PyArg_CheckPositional("filterfalse", PyTuple_GET_SIZE(args), 2, 2)) {
-        goto exit;
-    }
-    func = PyTuple_GET_ITEM(args, 0);
-    seq = PyTuple_GET_ITEM(args, 1);
+    func = args[0];
+    seq = args[1];
     return_value = itertools_filterfalse_impl(type, func, seq);
 
 exit:
@@ -1364,30 +1252,22 @@ exit:
 }
 
 static PyObject *
+itertools_filterfalse(PyTypeObject *type, PyObject *args, PyObject *kwargs)
+{
+    return itertools_filterfalse_helper(type, _PyTuple_CAST(args)->ob_item,
+        PyTuple_GET_SIZE(args), kwargs, NULL);
+}
+
+static PyObject *
 itertools_filterfalse_vectorcall(PyObject *type, PyObject *const *args,
     size_t nargsf, PyObject *kwnames)
 {
-    PyObject *return_value = NULL;
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
-    PyObject *func;
-    PyObject *seq;
-
     assert(_PyType_CAST(type)->tp_new == itertools_filterfalse);
     /* Make sure the type object is immutable: the generated
      * vectorcall doesn't deal e.g. with users reassigning __init__. */
     assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
-    if (!_PyArg_NoKwnames("filterfalse", kwnames)) {
-        goto exit;
-    }
-    if (!_PyArg_CheckPositional("filterfalse", nargs, 2, 2)) {
-        goto exit;
-    }
-    func = args[0];
-    seq = args[1];
-    return_value = itertools_filterfalse_impl(_PyType_CAST(type), func, seq);
-
-exit:
-    return return_value;
+    return itertools_filterfalse_helper(_PyType_CAST(type), args,
+        PyVectorcall_NARGS(nargsf), NULL, kwnames);
 }
 
 PyDoc_STRVAR(itertools_count__doc__,
@@ -1409,7 +1289,7 @@ itertools_count_impl(PyTypeObject *type, PyObject *long_cnt,
 
 static PyObject *
 itertools_count_helper(PyTypeObject *type, PyObject *const *args,
-    Py_ssize_t nargs, Py_ssize_t nkw, PyObject *kwargs, PyObject *kwnames)
+    Py_ssize_t nargs, PyObject *kwargs, PyObject *kwnames)
 {
     PyObject *return_value = NULL;
     #if defined(Py_BUILD_CORE) && !defined(Py_BUILD_CORE_MODULE)
@@ -1440,7 +1320,7 @@ itertools_count_helper(PyTypeObject *type, PyObject *const *args,
     };
     #undef KWTUPLE
     PyObject *argsbuf[2];
-    Py_ssize_t noptargs = nargs + nkw - 0;
+    Py_ssize_t noptargs = nargs + (kwargs ? PyDict_GET_SIZE(kwargs) : 0) + (kwnames ? PyTuple_GET_SIZE(kwnames) : 0) - 0;
     PyObject *long_cnt = NULL;
     PyObject *long_step = NULL;
 
@@ -1470,41 +1350,19 @@ static PyObject *
 itertools_count(PyTypeObject *type, PyObject *args, PyObject *kwargs)
 {
     return itertools_count_helper(type, _PyTuple_CAST(args)->ob_item,
-        PyTuple_GET_SIZE(args),
-        kwargs ? PyDict_GET_SIZE(kwargs) : 0,
-        kwargs, NULL);
+        PyTuple_GET_SIZE(args), kwargs, NULL);
 }
 
 static PyObject *
 itertools_count_vectorcall(PyObject *type, PyObject *const *args,
     size_t nargsf, PyObject *kwnames)
 {
-    PyObject *return_value = NULL;
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
-    PyObject *long_cnt = NULL;
-    PyObject *long_step = NULL;
-
     assert(_PyType_CAST(type)->tp_new == itertools_count);
     /* Make sure the type object is immutable: the generated
      * vectorcall doesn't deal e.g. with users reassigning __init__. */
     assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
-    if (kwnames != NULL || nargs > 2) {
-        return itertools_count_helper(_PyType_CAST(type), args, nargs,
-            kwnames ? PyTuple_GET_SIZE(kwnames) : 0,
-            NULL, kwnames);
-    }
-    if (nargs < 1) {
-        goto skip_optional;
-    }
-    long_cnt = args[0];
-    if (nargs < 2) {
-        goto skip_optional;
-    }
-    long_step = args[1];
-skip_optional:
-    return_value = itertools_count_impl(_PyType_CAST(type), long_cnt, long_step);
-
-    return return_value;
+    return itertools_count_helper(_PyType_CAST(type), args,
+        PyVectorcall_NARGS(nargsf), NULL, kwnames);
 }
 
 static PyObject *
@@ -1521,4 +1379,4 @@ zip_longest_next(PyObject *self)
 
     return return_value;
 }
-/*[clinic end generated code: output=8654080096c181fb input=a9049054013a1b77]*/
+/*[clinic end generated code: output=42be3ae3b22ab2a9 input=a9049054013a1b77]*/

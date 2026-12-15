@@ -18,7 +18,7 @@ dialect_new_impl(PyTypeObject *type, PyObject *dialect, PyObject *delimiter,
 
 static PyObject *
 dialect_new_helper(PyTypeObject *type, PyObject *const *args,
-    Py_ssize_t nargs, Py_ssize_t nkw, PyObject *kwargs, PyObject *kwnames)
+    Py_ssize_t nargs, PyObject *kwargs, PyObject *kwnames)
 {
     PyObject *return_value = NULL;
     #if defined(Py_BUILD_CORE) && !defined(Py_BUILD_CORE_MODULE)
@@ -49,7 +49,7 @@ dialect_new_helper(PyTypeObject *type, PyObject *const *args,
     };
     #undef KWTUPLE
     PyObject *argsbuf[9];
-    Py_ssize_t noptargs = nargs + nkw - 0;
+    Py_ssize_t noptargs = nargs + (kwargs ? PyDict_GET_SIZE(kwargs) : 0) + (kwnames ? PyTuple_GET_SIZE(kwnames) : 0) - 0;
     PyObject *dialect = NULL;
     PyObject *delimiter = NULL;
     PyObject *doublequote = NULL;
@@ -128,76 +128,19 @@ static PyObject *
 dialect_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
 {
     return dialect_new_helper(type, _PyTuple_CAST(args)->ob_item,
-        PyTuple_GET_SIZE(args),
-        kwargs ? PyDict_GET_SIZE(kwargs) : 0,
-        kwargs, NULL);
+        PyTuple_GET_SIZE(args), kwargs, NULL);
 }
 
 static PyObject *
 dialect_vectorcall(PyObject *type, PyObject *const *args,
     size_t nargsf, PyObject *kwnames)
 {
-    PyObject *return_value = NULL;
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
-    PyObject *dialect = NULL;
-    PyObject *delimiter = NULL;
-    PyObject *doublequote = NULL;
-    PyObject *escapechar = NULL;
-    PyObject *lineterminator = NULL;
-    PyObject *quotechar = NULL;
-    PyObject *quoting = NULL;
-    PyObject *skipinitialspace = NULL;
-    PyObject *strict = NULL;
-
     assert(_PyType_CAST(type)->tp_new == dialect_new);
     /* Make sure the type object is immutable: the generated
      * vectorcall doesn't deal e.g. with users reassigning __init__. */
     assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
-    if (kwnames != NULL || nargs > 9) {
-        return dialect_new_helper(_PyType_CAST(type), args, nargs,
-            kwnames ? PyTuple_GET_SIZE(kwnames) : 0,
-            NULL, kwnames);
-    }
-    if (nargs < 1) {
-        goto skip_optional;
-    }
-    dialect = args[0];
-    if (nargs < 2) {
-        goto skip_optional;
-    }
-    delimiter = args[1];
-    if (nargs < 3) {
-        goto skip_optional;
-    }
-    doublequote = args[2];
-    if (nargs < 4) {
-        goto skip_optional;
-    }
-    escapechar = args[3];
-    if (nargs < 5) {
-        goto skip_optional;
-    }
-    lineterminator = args[4];
-    if (nargs < 6) {
-        goto skip_optional;
-    }
-    quotechar = args[5];
-    if (nargs < 7) {
-        goto skip_optional;
-    }
-    quoting = args[6];
-    if (nargs < 8) {
-        goto skip_optional;
-    }
-    skipinitialspace = args[7];
-    if (nargs < 9) {
-        goto skip_optional;
-    }
-    strict = args[8];
-skip_optional:
-    return_value = dialect_new_impl(_PyType_CAST(type), dialect, delimiter, doublequote, escapechar, lineterminator, quotechar, quoting, skipinitialspace, strict);
-
-    return return_value;
+    return dialect_new_helper(_PyType_CAST(type), args,
+        PyVectorcall_NARGS(nargsf), NULL, kwnames);
 }
 
 PyDoc_STRVAR(_csv_Dialect___reduce____doc__,
@@ -612,4 +555,4 @@ skip_optional_pos:
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=c75b4a3561ab0569 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=c9167bf436ce0fc8 input=a9049054013a1b77]*/

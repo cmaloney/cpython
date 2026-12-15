@@ -1294,6 +1294,9 @@ class self_converter(CConverter):
     def set_template_dict(self, template_dict: TemplateDict) -> None:
         template_dict['self_name'] = self.name
         template_dict['self_type'] = self.parser_type
+        self.set_type_check(template_dict)
+
+    def set_type_check(self, template_dict: TemplateDict) -> None:
         kind = self.function.kind
         cls = self.function.cls
 
@@ -1343,7 +1346,7 @@ class varpos_tuple_converter(VarPosCConverter):
     @property
     def borrowed(self) -> bool:
         f = self.function
-        return (not f.vectorcall and not f.tp_vectorcall
+        return (not f.vectorcall
                 # skip self, next is this converter
                 and list(f.parameters.values())[1].is_vararg())
 
@@ -1454,12 +1457,16 @@ class var_keyword_dict_converter(VarKeywordCConverter):
         # NULL when there are no keywords: no call allocates an empty dict.
         param_name = self.parser_name
         if vectorcall:
+            assert self.function.tp_vectorcall
             return f"""
                 if (kwnames != NULL) {{{{
                     {param_name} = _PyStack_AsDict(args + nargs, kwnames);
                     if ({param_name} == NULL) {{{{
                         goto exit;
                     }}}}
+                }}}}
+                else {{{{
+                    {param_name} = Py_XNewRef(kwargs);
                 }}}}
                 """
         if not self.function.tp_vectorcall:

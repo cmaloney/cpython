@@ -255,6 +255,8 @@ class Function:
         This is the calling convention of both METH_FASTCALL methods and the
         vectorcall protocol.
         """
+        if self.tp_vectorcall:
+            return True
         # __new__, __init__ and **kwargs get a tuple and a dict.
         return not (self.disable_vectorcall or self.kind.new_or_init or
                     any(p.is_var_keyword() for p in self.parameters.values()))

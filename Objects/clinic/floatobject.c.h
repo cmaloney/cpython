@@ -217,44 +217,22 @@ static PyObject *
 float_new_impl(PyTypeObject *type, PyObject *x);
 
 static PyObject *
-float_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
+float_new_helper(PyTypeObject *type, PyObject *const *args,
+    Py_ssize_t nargs, PyObject *kwargs, PyObject *kwnames)
 {
     PyObject *return_value = NULL;
-    PyTypeObject *base_tp = &PyFloat_Type;
     PyObject *x = NULL;
 
-    if ((type == base_tp || type->tp_init == base_tp->tp_init) &&
-        !_PyArg_NoKeywords("float", kwargs)) {
-        goto exit;
-    }
-    if (!_PyArg_CheckPositional("float", PyTuple_GET_SIZE(args), 0, 1)) {
-        goto exit;
-    }
-    if (PyTuple_GET_SIZE(args) < 1) {
-        goto skip_optional;
-    }
-    x = PyTuple_GET_ITEM(args, 0);
-skip_optional:
-    return_value = float_new_impl(type, x);
+    if (kwargs || kwnames) {
+        PyTypeObject *base_tp = &PyFloat_Type;
 
-exit:
-    return return_value;
-}
-
-static PyObject *
-float_vectorcall(PyObject *type, PyObject *const *args,
-    size_t nargsf, PyObject *kwnames)
-{
-    PyObject *return_value = NULL;
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
-    PyObject *x = NULL;
-
-    assert(_PyType_CAST(type)->tp_new == float_new);
-    /* Make sure the type object is immutable: the generated
-     * vectorcall doesn't deal e.g. with users reassigning __init__. */
-    assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
-    if (!_PyArg_NoKwnames("float", kwnames)) {
-        goto exit;
+        if ((type == base_tp || type->tp_init == base_tp->tp_init) &&
+            !_PyArg_NoKeywords("float", kwargs)) {
+            goto exit;
+        }
+        if (!_PyArg_NoKwnames("float", kwnames)) {
+            goto exit;
+        }
     }
     if (!_PyArg_CheckPositional("float", nargs, 0, 1)) {
         goto exit;
@@ -264,10 +242,29 @@ float_vectorcall(PyObject *type, PyObject *const *args,
     }
     x = args[0];
 skip_optional:
-    return_value = float_new_impl(_PyType_CAST(type), x);
+    return_value = float_new_impl(type, x);
 
 exit:
     return return_value;
+}
+
+static PyObject *
+float_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
+{
+    return float_new_helper(type, _PyTuple_CAST(args)->ob_item,
+        PyTuple_GET_SIZE(args), kwargs, NULL);
+}
+
+static PyObject *
+float_vectorcall(PyObject *type, PyObject *const *args,
+    size_t nargsf, PyObject *kwnames)
+{
+    assert(_PyType_CAST(type)->tp_new == float_new);
+    /* Make sure the type object is immutable: the generated
+     * vectorcall doesn't deal e.g. with users reassigning __init__. */
+    assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
+    return float_new_helper(_PyType_CAST(type), args,
+        PyVectorcall_NARGS(nargsf), NULL, kwnames);
 }
 
 PyDoc_STRVAR(float_from_number__doc__,
@@ -378,4 +375,4 @@ float___format__(PyObject *self, PyObject *arg)
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=d1198594a76a4638 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=7fc81bd90dbf26d3 input=a9049054013a1b77]*/
