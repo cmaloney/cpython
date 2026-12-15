@@ -38,7 +38,7 @@ from test.libregrtest import main
 from test.libregrtest import setup
 from test.libregrtest import utils
 from test.libregrtest.filter import get_match_tests, match_test
-from test.libregrtest.reporter import GitHubActionsReporter
+from test.libregrtest.github import GitHubActionsReporter
 from test.libregrtest.result import State, TestResult, TestStats
 from test.libregrtest.results import TestResults
 from test.libregrtest.utils import normalize_test_name
