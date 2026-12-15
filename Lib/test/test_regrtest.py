@@ -39,6 +39,7 @@ from test.libregrtest import setup
 from test.libregrtest import utils
 from test.libregrtest.filter import get_match_tests, match_test
 from test.libregrtest.github import GitHubActionsReporter
+from test.libregrtest.reporter import MultiReporter, Reporter
 from test.libregrtest.result import State, TestResult, TestStats
 from test.libregrtest.results import TestResults
 from test.libregrtest.utils import normalize_test_name
@@ -2995,6 +2996,24 @@ class TestUtils(unittest.TestCase):
                          'test_cmath')
         self.assertEqual(cleanup_test_name('test_asyncio.test_graph'),
                          'test_asyncio.test_graph')
+
+
+class MultiReporterTestCase(unittest.TestCase):
+    def test_forward(self):
+        calls = []
+        class Recorder(Reporter):
+            def __init__(self, name):
+                self.name = name
+            def summary(self, results, state):
+                calls.append((self.name, results, state))
+        reporter = MultiReporter([Recorder('a'), Recorder('b')])
+        reporter.summary('results', state='state')
+        self.assertEqual(calls, [('a', 'results', 'state'),
+                                 ('b', 'results', 'state')])
+        # Every hook of Reporter is forwarded
+        hooks = [name for name in vars(Reporter) if not name.startswith('_')]
+        for name in hooks:
+            self.assertIn(name, vars(MultiReporter))
 
 
 class GitHubActionsReporterTestCase(unittest.TestCase):

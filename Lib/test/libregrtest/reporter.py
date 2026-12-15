@@ -1,4 +1,4 @@
-from typing import TextIO
+from typing import Any, Callable, TextIO
 
 lazy from .github import GitHubActionsReporter
 from .result import TestResult
@@ -23,7 +23,31 @@ class Reporter:
         """Called in the main process after all runs."""
 
 
-def get_reporter() -> Reporter:
+class MultiReporter(Reporter):
+    """Send each event to several reporters, in order."""
+
+    def __init__(self, reporters: list[Reporter]) -> None:
+        self.reporters = reporters
+
+
+def _forward(name: str) -> Callable[..., None]:
+    def forward(self: MultiReporter, *args: Any, **kwargs: Any) -> None:
+        for reporter in self.reporters:
+            getattr(reporter, name)(*args, **kwargs)
+    forward.__name__ = name
+    forward.__qualname__ = f"MultiReporter.{name}"
+    return forward
+
+
+# Each hook of MultiReporter calls that hook of every reporter
+for _name in list(vars(Reporter)):
+    if not _name.startswith("_"):
+        setattr(MultiReporter, _name, _forward(_name))
+del _name
+
+
+def get_reporter(*reporters: Reporter) -> Reporter:
+    """Return a reporter for the given reporters, then the CI reporters."""
     if GitHubActionsReporter.enabled():
-        return GitHubActionsReporter()
-    return Reporter()
+        reporters = (*reporters, GitHubActionsReporter())
+    return MultiReporter(list(reporters))
