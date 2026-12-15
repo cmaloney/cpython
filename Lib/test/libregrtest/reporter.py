@@ -46,6 +46,9 @@ class Reporter:
     def test_result(self, result: TestResult) -> None:
         """Called in the main process after a test file completed."""
 
+    def run_finished(self, results: TestResults, state: str) -> None:
+        """Called in the main process after each run."""
+
     def summary(self, results: TestResults, state: str) -> None:
         """Called in the main process after all runs."""
 
@@ -76,7 +79,10 @@ del _name
 def get_reporter(*reporters: Reporter,
                  junit_filename: StrPath | None = None) -> Reporter:
     """Return a reporter for the given reporters, then the JUnit XML and
-    CI reporters."""
+    CI reporters.
+
+    A console reporter goes first: CI annotations follow the test output.
+    """
     reporters = (*reporters, JUnitReporter(junit_filename))
     if GitHubActionsReporter.enabled():
         reporters = (*reporters, GitHubActionsReporter())
