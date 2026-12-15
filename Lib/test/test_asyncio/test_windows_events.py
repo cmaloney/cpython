@@ -383,6 +383,51 @@ class ProactorTests(WindowsEventsTestCase):
         self.assertTrue(fut.done())
         self.assertEqual(fut.result(), b'data')
 
+    def test_get_queued_completion_status_ex(self):
+        port = _overlapped.CreateIoCompletionPort(
+            _overlapped.INVALID_HANDLE_VALUE, _overlapped.NULL, 0, 1)
+        self.addCleanup(_winapi.CloseHandle, port)
+        # Any address can be posted: it must not be dereferenced.
+        for i in range(1, 4):
+            _overlapped.PostQueuedCompletionStatus(port, 10 * i, i, 100 * i)
+        get = _overlapped.GetQueuedCompletionStatusEx
+        self.assertEqual(get(port, 0, 2), [(0, 10, 1, 100), (0, 20, 2, 200)])
+        self.assertEqual(get(port, 0, 100), [(0, 30, 3, 300)])
+        self.assertEqual(get(port, 0, 1), [])
+        with self.assertRaises(ValueError):
+            get(port, 0, 0)
+
+    def test_get_queued_completion_status_ex_error(self):
+        name = r'\\.\pipe\test_gqcsex_%d' % os.getpid()
+        server = _winapi.CreateNamedPipe(
+            name, _winapi.PIPE_ACCESS_DUPLEX | _winapi.FILE_FLAG_OVERLAPPED,
+            _winapi.PIPE_TYPE_MESSAGE | _winapi.PIPE_READMODE_MESSAGE,
+            1, 4096, 4096, 0, _winapi.NULL)
+        self.addCleanup(_winapi.CloseHandle, server)
+        client = _winapi.CreateFile(name, _winapi.GENERIC_WRITE, 0,
+                                    _winapi.NULL, _winapi.OPEN_EXISTING, 0,
+                                    _winapi.NULL)
+        self.addCleanup(_winapi.CloseHandle, client)
+        port = _overlapped.CreateIoCompletionPort(server, _overlapped.NULL,
+                                                  0, 1)
+        self.addCleanup(_winapi.CloseHandle, port)
+        _winapi.WriteFile(client, b'x' * 10)
+        ov = _overlapped.Overlapped()
+        ov.ReadFile(server, 5)
+        [(err, transferred, key, address)] = (
+            _overlapped.GetQueuedCompletionStatusEx(port, 1000, 1))
+        self.assertEqual(err, _winapi.ERROR_MORE_DATA)
+        self.assertEqual((transferred, address), (5, ov.address))
+
+    def test_poll_full_batch(self):
+        proactor = self.loop._proactor
+        post = _overlapped.PostQueuedCompletionStatus
+        for address in range(1, windows_events._POLL_BATCH + 2):
+            post(proactor._iocp, 0, 0, address)
+        proactor._poll(0)
+        get = _overlapped.GetQueuedCompletionStatusEx
+        self.assertEqual(get(proactor._iocp, 0, 1), [])
+
 
 class ProactorPipeObjectSupportTests(unittest.TestCase):
 

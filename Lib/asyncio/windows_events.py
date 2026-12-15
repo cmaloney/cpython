@@ -36,6 +36,9 @@ INFINITE = _winapi.INFINITE
 ERROR_CONNECTION_REFUSED = 1225
 ERROR_CONNECTION_ABORTED = 1236
 
+# Maximum number of completions dequeued per system call
+_POLL_BATCH = 64
+
 # Initial delay in seconds for connect_pipe() before retrying to connect
 CONNECT_PIPE_INIT_DELAY = 0.001
 
@@ -799,13 +802,14 @@ class IocpProactor:
                 raise ValueError("timeout too big")
 
         while True:
-            status = _overlapped.GetQueuedCompletionStatus(self._iocp, ms)
-            if status is None:
-                break
+            statuses = _overlapped.GetQueuedCompletionStatusEx(
+                self._iocp, ms, _POLL_BATCH)
             ms = 0
 
-            # gh-154971: split out so custom event loops can call it directly
-            self._process_completion_status(status)
+            for status in statuses:
+                self._process_completion_status(status)
+            if len(statuses) < _POLL_BATCH:
+                break
 
         # Remove unregistered futures
         for ov in self._unregistered:

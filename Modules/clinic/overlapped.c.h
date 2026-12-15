@@ -96,6 +96,50 @@ exit:
     return return_value;
 }
 
+PyDoc_STRVAR(_overlapped_GetQueuedCompletionStatusEx__doc__,
+"GetQueuedCompletionStatusEx($module, port, msecs, count, /)\n"
+"--\n"
+"\n"
+"Get up to count messages from completion port.\n"
+"\n"
+"Wait for up to msecs milliseconds.  Return a list of\n"
+"(err, transferred, key, address) tuples, empty on timeout.");
+
+#define _OVERLAPPED_GETQUEUEDCOMPLETIONSTATUSEX_METHODDEF    \
+    {"GetQueuedCompletionStatusEx", _PyCFunction_CAST(_overlapped_GetQueuedCompletionStatusEx), METH_FASTCALL, _overlapped_GetQueuedCompletionStatusEx__doc__},
+
+static PyObject *
+_overlapped_GetQueuedCompletionStatusEx_impl(PyObject *module,
+                                             HANDLE CompletionPort,
+                                             DWORD Milliseconds, DWORD Count);
+
+static PyObject *
+_overlapped_GetQueuedCompletionStatusEx(PyObject *module, PyObject *const *args, Py_ssize_t nargs)
+{
+    PyObject *return_value = NULL;
+    HANDLE CompletionPort;
+    DWORD Milliseconds;
+    DWORD Count;
+
+    if (!_PyArg_CheckPositional("GetQueuedCompletionStatusEx", nargs, 3, 3)) {
+        goto exit;
+    }
+    CompletionPort = PyLong_AsVoidPtr(args[0]);
+    if (!CompletionPort && PyErr_Occurred()) {
+        goto exit;
+    }
+    if (!_PyLong_UnsignedLong_Converter(args[1], &Milliseconds)) {
+        goto exit;
+    }
+    if (!_PyLong_UnsignedLong_Converter(args[2], &Count)) {
+        goto exit;
+    }
+    return_value = _overlapped_GetQueuedCompletionStatusEx_impl(module, CompletionPort, Milliseconds, Count);
+
+exit:
+    return return_value;
+}
+
 PyDoc_STRVAR(_overlapped_PostQueuedCompletionStatus__doc__,
 "PostQueuedCompletionStatus($module, port, bytes, key, address, /)\n"
 "--\n"
@@ -1243,4 +1287,4 @@ exit:
 
     return return_value;
 }
-/*[clinic end generated code: output=0ecaf45a09539599 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=b355d28131c23eb4 input=a9049054013a1b77]*/
