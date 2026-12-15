@@ -119,7 +119,6 @@ def setup_tests(runtests: RunTests) -> None:
     RegressionTestResult.reporter = reporter
     if runtests.use_junit:
         support.junit_xml_list = []
-        RegressionTestResult.USE_XML = True
     else:
         support.junit_xml_list = None
 

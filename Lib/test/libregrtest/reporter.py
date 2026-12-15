@@ -1,20 +1,47 @@
+import unittest
+from types import TracebackType
 from typing import Any, Callable, TextIO
 
 lazy from .github import GitHubActionsReporter
+lazy from .junit import JUnitReporter
 from .result import TestResult
 from .results import TestResults
 from .runtests import RunTests
+from .utils import StrPath
+
+ExcInfo = tuple[type[BaseException], BaseException, TracebackType]
 
 
 class Reporter:
-    """Report test failures, for example to a CI service. A no-op here."""
+    """Report test results, for example to a CI service. A no-op here."""
 
     def run_started(self, runtests: RunTests) -> None:
         """Called at the start of each run, and in the test process."""
 
+    def test_suite_started(self) -> None:
+        """Called in the test process before a test suite runs."""
+
+    def test_case_started(self, test_case: str) -> None:
+        """Called in the test process before a test case runs."""
+
+    def test_case_finished(self, test_case: str, outcome: str,
+                           duration: float | None,
+                           err: ExcInfo | str | None = None,
+                           output: tuple[str, str] | None = None) -> None:
+        """Called in the test process when a test case has an outcome.
+
+        outcome is "success", "error", "failure", "skipped",
+        "expected_failure" or "unexpected_success". err is the exception of
+        an error or a failure, or the reason of a skip. output is the
+        captured (stdout, stderr) of an error or a failure.
+        """
+
     def test_case_failed(self, test_case: str, traceback: str,
                          stream: TextIO) -> None:
         """Called in the test process after a test case failed."""
+
+    def test_suite_finished(self, result: unittest.TestResult) -> None:
+        """Called in the test process after a test suite ran."""
 
     def test_result(self, result: TestResult) -> None:
         """Called in the main process after a test file completed."""
@@ -46,8 +73,11 @@ for _name in list(vars(Reporter)):
 del _name
 
 
-def get_reporter(*reporters: Reporter) -> Reporter:
-    """Return a reporter for the given reporters, then the CI reporters."""
+def get_reporter(*reporters: Reporter,
+                 junit_filename: StrPath | None = None) -> Reporter:
+    """Return a reporter for the given reporters, then the JUnit XML and
+    CI reporters."""
+    reporters = (*reporters, JUnitReporter(junit_filename))
     if GitHubActionsReporter.enabled():
         reporters = (*reporters, GitHubActionsReporter())
     return MultiReporter(list(reporters))
