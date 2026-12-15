@@ -406,7 +406,7 @@ class IocpProactor:
         self._registered = weakref.WeakSet()
         self._unregistered = []
         self._stopped_serving = weakref.WeakSet()
-        self._recv_buffer = bytearray()
+        self._recv_view = memoryview(bytearray())
 
     def _check_closed(self):
         if self._iocp is None:
@@ -484,12 +484,13 @@ class IocpProactor:
         except BrokenPipeError:
             return self._result(b'')
 
+        view = self._recv_view
+        if len(view) < nbytes:
+            view = self._recv_view = memoryview(bytearray(nbytes))
+
         def finish_recv(trans, key, ov):
             self.finish_socket_func(trans, key, ov)
-            if len(self._recv_buffer) < nbytes:
-                self._recv_buffer = bytearray(nbytes)
-            with memoryview(self._recv_buffer) as buf:
-                return bytes(buf[:conn.recv_into(buf, nbytes)])
+            return view[:conn.recv_into(view, nbytes)].tobytes()
 
         return self._register(ov, conn, finish_recv)
 
