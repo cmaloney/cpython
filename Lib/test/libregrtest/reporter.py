@@ -3,8 +3,9 @@ import os
 import pathlib
 import re
 import sys
+import time
 import unittest
-from _colorize import decolor  # type: ignore[import-not-found]
+from _colorize import decolor, get_colors  # type: ignore[import-not-found]
 lazy from datetime import datetime, UTC
 from traceback import format_exception
 from types import TracebackType
@@ -13,10 +14,12 @@ lazy from xml.etree import ElementTree as ET
 
 from test import support
 from .findtests import findtestdir
-from .result import TestResult
+from .logger import Logger
+from .result import State, TestResult
 from .results import TestResults
 from .runtests import RunTests
-from .utils import StrPath, count, sanitize_xml
+lazy from .single import PROGRESS_MIN_TIME
+from .utils import StrPath, count, format_duration, printlist, sanitize_xml
 
 ExcInfo = tuple[type[BaseException], BaseException, TracebackType]
 
@@ -52,8 +55,27 @@ class Reporter:
     def test_suite_finished(self, result: unittest.TestResult) -> None:
         """Called in the test process after a test suite ran."""
 
-    def test_result(self, result: TestResult) -> None:
-        """Called in the main process after a test file completed."""
+    def test_started(self, test_name: str) -> None:
+        """Called before a test file runs in the main process."""
+
+    def tests_running(self, running: list[tuple[str, float]]) -> None:
+        """Called in the main process while waiting for worker processes.
+
+        running lists the (test_name, seconds) of the long running tests.
+        """
+
+    def test_result(self, result: TestResult, output: str | None = None,
+                    error: str | None = None,
+                    running: list[tuple[str, float]] | None = None) -> None:
+        """Called in the main process after a test file completed.
+
+        For a test file run in a worker process, output is the output of
+        the worker, error the error of the worker and running as for
+        tests_running().
+        """
+
+    def run_finished(self, results: TestResults, state: str) -> None:
+        """Called in the main process after each run."""
 
     def summary(self, results: TestResults, state: str) -> None:
         """Called in the main process after all runs."""
@@ -112,20 +134,142 @@ class MultiReporter(Reporter):
         for reporter in self.reporters:
             reporter.test_suite_finished(result)
 
-    def test_result(self, result: TestResult) -> None:
+    def test_started(self, test_name: str) -> None:
         for reporter in self.reporters:
-            reporter.test_result(result)
+            reporter.test_started(test_name)
+
+    def tests_running(self, running: list[tuple[str, float]]) -> None:
+        for reporter in self.reporters:
+            reporter.tests_running(running)
+
+    def test_result(self, result: TestResult, output: str | None = None,
+                    error: str | None = None,
+                    running: list[tuple[str, float]] | None = None) -> None:
+        for reporter in self.reporters:
+            reporter.test_result(result, output, error, running)
+
+    def run_finished(self, results: TestResults, state: str) -> None:
+        for reporter in self.reporters:
+            reporter.run_finished(results, state)
 
     def summary(self, results: TestResults, state: str) -> None:
         for reporter in self.reporters:
             reporter.summary(results, state)
 
 
-def get_reporter(junit_filename: StrPath | None = None) -> Reporter:
-    reporters: list[Reporter] = [JUnitReporter(junit_filename)]
+def get_reporter(*reporters: Reporter,
+                 junit_filename: StrPath | None = None) -> Reporter:
+    """Return the reporters, then the JUnit and CI reporters.
+
+    A console reporter goes first: CI annotations follow the test output.
+    """
+    reporters = (*reporters, JUnitReporter(junit_filename))
     if GitHubActionsReporter.enabled():
-        reporters.append(GitHubActionsReporter())
-    return MultiReporter(reporters)
+        reporters = (*reporters, GitHubActionsReporter())
+    return MultiReporter(list(reporters))
+
+
+class ConsoleReporter(Reporter):
+    """Print the progress and the results to stdout, in the main process."""
+
+    def __init__(self, logger: Logger, results: TestResults,
+                 print_slowest: bool) -> None:
+        self.logger = logger
+        self.results = results
+        self.print_slowest = print_slowest
+        self.first_runtests: RunTests | None = None
+
+    def run_started(self, runtests: RunTests) -> None:
+        if self.first_runtests is None:
+            self.first_runtests = runtests
+        if runtests.rerun:
+            print()
+        self.runtests = runtests
+        self.test_index = 0
+        self.start_time: float | None = None
+        if runtests.forever:
+            self.test_count_text = ''
+            self.test_count_width = 3
+        else:
+            self.test_count_text = f'/{len(runtests.tests)}'
+            self.test_count_width = len(self.test_count_text) - 1
+
+    def display_progress(self, text: str) -> None:
+        if self.runtests.quiet:
+            return
+        # "[ 51/405/1] test_tcl passed"
+        line = f"{self.test_index:{self.test_count_width}}{self.test_count_text}"
+        fails = len(self.results.bad) + len(self.results.env_changed)
+        if fails and not self.runtests.pgo:
+            line = f"{line}/{fails}"
+        self.logger.log(f"[{line}] {text}")
+
+    def format_running(self, running: list[tuple[str, float]] | None) -> str | None:
+        if not running or self.runtests.pgo:
+            return None
+        tests = ', '.join(f'{name} ({format_duration(secs)})'
+                          for name, secs in running)
+        return f"running ({len(running)}): {tests}"
+
+    def test_started(self, test_name: str) -> None:
+        self.test_index += 1
+        self.start_time = time.perf_counter()
+        self.display_progress(test_name)
+
+    def tests_running(self, running: list[tuple[str, float]]) -> None:
+        if text := self.format_running(running):
+            self.logger.log(text)
+
+    def test_result(self, result: TestResult, output: str | None = None,
+                    error: str | None = None,
+                    running: list[tuple[str, float]] | None = None) -> None:
+        text = str(result)
+        if self.start_time is not None:
+            # Run by the main process: test_started() was called
+            duration = time.perf_counter() - self.start_time
+            self.start_time = None
+            if duration >= PROGRESS_MIN_TIME:
+                text = f"{text} in {format_duration(duration)}"
+        else:
+            self.test_index += 1
+            if error:
+                # WORKER_BUG
+                text += f' ({error})'
+            elif (result.duration and result.duration >= PROGRESS_MIN_TIME
+                  and not self.runtests.pgo):
+                text += f' ({format_duration(result.duration)})'
+            if running_text := self.format_running(running):
+                text += f' -- {running_text}'
+        self.display_progress(text)
+
+        # --verbose3 ignores the output on success
+        if output and not (self.runtests.output_on_failure
+                           and result.state == State.PASSED):
+            print(output, flush=True)
+
+    def run_finished(self, results: TestResults, state: str) -> None:
+        if self.runtests.rerun and results.bad:
+            ansi = get_colors()
+            print(f"{ansi.BOLD_RED}{count(len(results.bad), 'test')} "
+                  f"failed again:{ansi.RESET}")
+            printlist(results.bad)
+
+        # If running the test suite for PGO then no one cares about results.
+        if self.runtests.pgo:
+            return
+        print()
+        print(f"== Tests result: {state} ==")
+        results.display_result(self.runtests.tests, self.runtests.quiet,
+                               self.print_slowest)
+
+    def summary(self, results: TestResults, state: str) -> None:
+        assert self.first_runtests is not None
+        duration = time.perf_counter() - self.logger.start_time
+        print()
+        print(f"Total duration: {format_duration(duration)}")
+        results.display_summary(self.first_runtests,
+                                bool(self.first_runtests.match_tests))
+        print(f"Result: {state}")
 
 
 class JUnitReporter(Reporter):
@@ -205,7 +349,9 @@ class JUnitReporter(Reporter):
         suite.set("failures", str(len(result.failures)))
         support.junit_xml_list.append(ET.tostring(suite).decode("ascii"))
 
-    def test_result(self, result: TestResult) -> None:
+    def test_result(self, result: TestResult, output: str | None = None,
+                    error: str | None = None,
+                    running: list[tuple[str, float]] | None = None) -> None:
         for xml_data in result.xml_data or ():
             try:
                 self.suites.append(ET.fromstring(xml_data))
@@ -253,7 +399,9 @@ class GitHubActionsReporter(Reporter):
         filename, line, exception = self.parse_traceback(decolor(traceback))
         self.annotate(test_case, exception, filename, line, stream)
 
-    def test_result(self, result: TestResult) -> None:
+    def test_result(self, result: TestResult, output: str | None = None,
+                    error: str | None = None,
+                    running: list[tuple[str, float]] | None = None) -> None:
         if not self.runtests.final_run:
             return
         if not result.is_failed(self.runtests.fail_env_changed):

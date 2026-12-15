@@ -486,19 +486,17 @@ class WorkerThread(threading.Thread):
         return get_process_memory_usage(popen.pid)
 
 
-def get_running(workers: list[WorkerThread]) -> str | None:
-    running: list[str] = []
+def get_running(workers: list[WorkerThread]) -> list[tuple[str, float]]:
+    """Return the (test_name, seconds) of the long running tests."""
+    running: list[tuple[str, float]] = []
     for worker in workers:
         test_name = worker.test_name
         if test_name == _NOT_RUNNING:
             continue
         dt = time.monotonic() - worker.start_time
         if dt >= PROGRESS_MIN_TIME:
-            text = f'{test_name} ({format_duration(dt)})'
-            running.append(text)
-    if not running:
-        return None
-    return f"running ({len(running)}): {', '.join(running)}"
+            running.append((test_name, dt))
+    return running
 
 
 class RunWorkers:
@@ -509,7 +507,6 @@ class RunWorkers:
         self.runtests = runtests
         self.logger = logger
         self.log = logger.log
-        self.display_progress = logger.display_progress
         self.results: TestResults = results
         self.reporter = reporter
         self.live_worker_count = 0
@@ -561,7 +558,6 @@ class RunWorkers:
             worker.wait_stopped(start_time)
 
     def _get_result(self) -> QueueOutput | None:
-        pgo = self.runtests.pgo
         use_faulthandler = (self.timeout is not None)
 
         # bpo-46205: check the status of workers every iteration to avoid
@@ -581,28 +577,8 @@ class RunWorkers:
             except queue.Empty:
                 pass
 
-            if not pgo:
-                # display progress
-                running = get_running(self.workers)
-                if running:
-                    self.log(running)
+            self.reporter.tests_running(get_running(self.workers))
         return None
-
-    def display_result(self, mp_result: MultiprocessResult) -> None:
-        result = mp_result.result
-        pgo = self.runtests.pgo
-
-        text = str(result)
-        if mp_result.err_msg:
-            # WORKER_BUG
-            text += ' (%s)' % mp_result.err_msg
-        elif (result.duration and result.duration >= PROGRESS_MIN_TIME and not pgo):
-            text += ' (%s)' % format_duration(result.duration)
-        if not pgo:
-            running = get_running(self.workers)
-            if running:
-                text += f' -- {running}'
-        self.display_progress(self.test_index, text)
 
     def _process_result(self, item: QueueOutput) -> TestResult:
         """Returns True if test runner must stop."""
@@ -614,25 +590,12 @@ class RunWorkers:
             self.results.accumulate_result(result, self.runtests)
             return result
 
-        self.test_index += 1
         mp_result = item[1]
         result = mp_result.result
         self.results.accumulate_result(result, self.runtests)
-        self.display_result(mp_result)
-
-        # Display worker stdout
-        if not self.runtests.output_on_failure:
-            show_stdout = True
-        else:
-            # --verbose3 ignores stdout on success
-            show_stdout = (result.state != State.PASSED)
-        if show_stdout:
-            stdout = mp_result.worker_stdout
-            if stdout:
-                print(stdout, flush=True)
-        # Report after the output: env changed warnings, crash traceback
-        self.reporter.test_result(result)
-
+        self.reporter.test_result(result, mp_result.worker_stdout,
+                                  mp_result.err_msg,
+                                  get_running(self.workers))
         return result
 
     def get_mem_usage(self):
@@ -653,7 +616,6 @@ class RunWorkers:
 
         self.start_workers()
 
-        self.test_index = 0
         try:
             while True:
                 item = self._get_result()

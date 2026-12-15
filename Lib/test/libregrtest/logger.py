@@ -3,8 +3,6 @@ import time
 from typing import Callable
 
 from test.support import MS_WINDOWS
-from .results import TestResults
-from .runtests import RunTests
 from .utils import print_warning
 
 if MS_WINDOWS:
@@ -12,14 +10,9 @@ if MS_WINDOWS:
 
 
 class Logger:
-    def __init__(self, results: TestResults, quiet: bool, pgo: bool):
+    def __init__(self) -> None:
         self.start_time = time.perf_counter()
-        self.test_count_text = ''
-        self.test_count_width = 3
         self.win_load_tracker: WindowsLoadTracker | None = None
-        self._results: TestResults = results
-        self._quiet: bool = quiet
-        self._pgo: bool = pgo
         self.get_mem_usage: Callable[[], int | None] | None = None
 
     def log(self, line: str = '') -> None:
@@ -63,26 +56,6 @@ class Logger:
         if self.win_load_tracker is not None:
             return self.win_load_tracker.getloadavg()
         return None
-
-    def display_progress(self, test_index: int, text: str) -> None:
-        if self._quiet:
-            return
-        results = self._results
-
-        # "[ 51/405/1] test_tcl passed"
-        line = f"{test_index:{self.test_count_width}}{self.test_count_text}"
-        fails = len(results.bad) + len(results.env_changed)
-        if fails and not self._pgo:
-            line = f"{line}/{fails}"
-        self.log(f"[{line}] {text}")
-
-    def set_tests(self, runtests: RunTests) -> None:
-        if runtests.forever:
-            self.test_count_text = ''
-            self.test_count_width = 3
-        else:
-            self.test_count_text = '/{}'.format(len(runtests.tests))
-            self.test_count_width = len(self.test_count_text) - 1
 
     def start_load_tracker(self) -> None:
         if not MS_WINDOWS:
