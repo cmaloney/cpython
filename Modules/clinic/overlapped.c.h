@@ -128,6 +128,51 @@ exit:
     return return_value;
 }
 
+PyDoc_STRVAR(_overlapped_GetQueuedCompletionStatusEx__doc__,
+"GetQueuedCompletionStatusEx($module, port, msecs, count, /)\n"
+"--\n"
+"\n"
+"Get up to count messages from completion port.\n"
+"\n"
+"Wait for up to msecs milliseconds.  Return a list of\n"
+"(err, transferred, key, address) tuples, empty on timeout.  err is\n"
+"always 0: use the Overlapped object to get the result of an operation.");
+
+#define _OVERLAPPED_GETQUEUEDCOMPLETIONSTATUSEX_METHODDEF    \
+    {"GetQueuedCompletionStatusEx", _PyCFunction_CAST(_overlapped_GetQueuedCompletionStatusEx), METH_FASTCALL, _overlapped_GetQueuedCompletionStatusEx__doc__},
+
+static PyObject *
+_overlapped_GetQueuedCompletionStatusEx_impl(PyObject *module,
+                                             HANDLE CompletionPort,
+                                             DWORD Milliseconds, DWORD Count);
+
+static PyObject *
+_overlapped_GetQueuedCompletionStatusEx(PyObject *module, PyObject *const *args, Py_ssize_t nargs)
+{
+    PyObject *return_value = NULL;
+    HANDLE CompletionPort;
+    DWORD Milliseconds;
+    DWORD Count;
+
+    if (!_PyArg_CheckPositional("GetQueuedCompletionStatusEx", nargs, 3, 3)) {
+        goto exit;
+    }
+    CompletionPort = PyLong_AsVoidPtr(args[0]);
+    if (!CompletionPort && PyErr_Occurred()) {
+        goto exit;
+    }
+    if (!_PyLong_UnsignedLong_Converter(args[1], &Milliseconds)) {
+        goto exit;
+    }
+    if (!_PyLong_UnsignedLong_Converter(args[2], &Count)) {
+        goto exit;
+    }
+    return_value = _overlapped_GetQueuedCompletionStatusEx_impl(module, CompletionPort, Milliseconds, Count);
+
+exit:
+    return return_value;
+}
+
 PyDoc_STRVAR(_overlapped_PostQueuedCompletionStatus__doc__,
 "PostQueuedCompletionStatus($module, port, bytes, key, address, /)\n"
 "--\n"
@@ -1275,4 +1320,4 @@ exit:
 
     return return_value;
 }
-/*[clinic end generated code: output=4dc351ed43ed2c32 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=8633574f287f06fb input=a9049054013a1b77]*/

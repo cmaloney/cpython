@@ -398,6 +398,20 @@ class ProactorTests(WindowsEventsTestCase):
         self.assertEqual(len(proactor._cache), cached)
         self.assertEqual(b.recv(100), b'data')
 
+    def test_get_queued_completion_status_ex(self):
+        port = _overlapped.CreateIoCompletionPort(
+            _overlapped.INVALID_HANDLE_VALUE, _overlapped.NULL, 0, 1)
+        self.addCleanup(_winapi.CloseHandle, port)
+        # Any address can be posted: it must not be dereferenced.
+        for i in range(1, 4):
+            _overlapped.PostQueuedCompletionStatus(port, 10 * i, i, 100 * i)
+        get = _overlapped.GetQueuedCompletionStatusEx
+        self.assertEqual(get(port, 0, 2), [(0, 10, 1, 100), (0, 20, 2, 200)])
+        self.assertEqual(get(port, 0, 100), [(0, 30, 3, 300)])
+        self.assertEqual(get(port, 0, 1), [])
+        with self.assertRaises(ValueError):
+            get(port, 0, 0)
+
 
 class ProactorPipeObjectSupportTests(unittest.TestCase):
 

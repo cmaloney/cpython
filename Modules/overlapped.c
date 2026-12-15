@@ -319,6 +319,86 @@ _overlapped_GetQueuedCompletionStatus_impl(PyObject *module,
 }
 
 /*[clinic input]
+_overlapped.GetQueuedCompletionStatusEx
+
+    port as CompletionPort: HANDLE
+    msecs as Milliseconds: DWORD
+    count as Count: DWORD
+    /
+
+Get up to count messages from completion port.
+
+Wait for up to msecs milliseconds.  Return a list of
+(err, transferred, key, address) tuples, empty on timeout.  err is
+always 0: use the Overlapped object to get the result of an operation.
+[clinic start generated code]*/
+
+static PyObject *
+_overlapped_GetQueuedCompletionStatusEx_impl(PyObject *module,
+                                             HANDLE CompletionPort,
+                                             DWORD Milliseconds, DWORD Count)
+/*[clinic end generated code: output=57cbe2578a103fa5 input=c6895ea949db8ee5]*/
+{
+    OVERLAPPED_ENTRY stack_entries[64];
+    OVERLAPPED_ENTRY *entries = stack_entries;
+    ULONG removed = 0;
+    BOOL ret;
+    PyObject *result;
+
+    if (Count == 0) {
+        PyErr_SetString(PyExc_ValueError, "count must be positive");
+        return NULL;
+    }
+    if (Count > Py_ARRAY_LENGTH(stack_entries)) {
+        entries = PyMem_New(OVERLAPPED_ENTRY, Count);
+        if (entries == NULL) {
+            return PyErr_NoMemory();
+        }
+    }
+
+    Py_BEGIN_ALLOW_THREADS
+    ret = GetQueuedCompletionStatusEx(CompletionPort, entries, Count,
+                                      &removed, Milliseconds, FALSE);
+    Py_END_ALLOW_THREADS
+
+    if (!ret) {
+        DWORD err = GetLastError();
+        if (entries != stack_entries) {
+            PyMem_Free(entries);
+        }
+        if (err == WAIT_TIMEOUT) {
+            return PyList_New(0);
+        }
+        return SetFromWindowsErr(err);
+    }
+
+    result = PyList_New(removed);
+    if (result == NULL) {
+        goto done;
+    }
+    for (ULONG i = 0; i < removed; i++) {
+        /* An entry carries no error code, and lpOverlapped may be any value
+           passed to PostQueuedCompletionStatus(), so it is not dereferenced
+           here: err is always ERROR_SUCCESS. */
+        PyObject *item = Py_BuildValue(
+            F_DWORD F_DWORD F_ULONG_PTR F_POINTER,
+            ERROR_SUCCESS, entries[i].dwNumberOfBytesTransferred,
+            entries[i].lpCompletionKey, entries[i].lpOverlapped);
+        if (item == NULL) {
+            Py_CLEAR(result);
+            goto done;
+        }
+        PyList_SET_ITEM(result, i, item);
+    }
+
+done:
+    if (entries != stack_entries) {
+        PyMem_Free(entries);
+    }
+    return result;
+}
+
+/*[clinic input]
 _overlapped.PostQueuedCompletionStatus
 
     port as CompletionPort: HANDLE
@@ -2053,6 +2133,7 @@ static PyMethodDef overlapped_functions[] = {
     _OVERLAPPED_CREATEIOCOMPLETIONPORT_METHODDEF
     _OVERLAPPED_SKIPCOMPLETIONPORTONSUCCESS_METHODDEF
     _OVERLAPPED_GETQUEUEDCOMPLETIONSTATUS_METHODDEF
+    _OVERLAPPED_GETQUEUEDCOMPLETIONSTATUSEX_METHODDEF
     _OVERLAPPED_POSTQUEUEDCOMPLETIONSTATUS_METHODDEF
     _OVERLAPPED_FORMATMESSAGE_METHODDEF
     _OVERLAPPED_BINDLOCAL_METHODDEF

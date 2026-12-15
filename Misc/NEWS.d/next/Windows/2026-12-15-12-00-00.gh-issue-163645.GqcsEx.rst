@@ -1,0 +1,2 @@
+:class:`asyncio.ProactorEventLoop` now dequeues up to 64 I/O completions per
+system call with :c:func:`!GetQueuedCompletionStatusEx`.
