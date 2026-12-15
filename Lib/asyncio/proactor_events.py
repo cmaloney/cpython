@@ -200,6 +200,10 @@ class _ProactorReadPipeTransport(_ProactorBasePipeTransport,
         super().__init__(loop, sock, protocol, waiter, extra, server)
 
         self._buffer_size = self._read_size = buffer_size
+        # Reads of the base size reuse one buffer: allocating a large bytes
+        # object per read makes the Windows heap decommit and re-fault it.
+        self._data = bytearray(buffer_size)
+        self._read_into = False
         self._loop.call_soon(self._loop_reading)
         self._paused = False
 
@@ -294,6 +298,9 @@ class _ProactorReadPipeTransport(_ProactorBasePipeTransport,
                 if fut.done():
                     # deliver data later in "finally" clause
                     data = fut.result()
+                    if self._read_into:
+                        # It's a new slice so make it immutable so protocols upstream don't have problems
+                        data = bytes(memoryview(self._data)[:data])
                     if not data:
                         # we got end-of-file so no need to reschedule a new read
                         return
@@ -314,7 +321,12 @@ class _ProactorReadPipeTransport(_ProactorBasePipeTransport,
 
             if not self._paused:
                 # reschedule a new read
-                self._read_fut = self._loop._proactor.recv(self._sock, self._read_size)
+                proactor = self._loop._proactor
+                self._read_into = self._read_size <= self._buffer_size
+                if self._read_into:
+                    self._read_fut = proactor.recv_into(self._sock, self._data)
+                else:
+                    self._read_fut = proactor.recv(self._sock, self._read_size)
         except ConnectionAbortedError as exc:
             if not self._closing:
                 self._fatal_error(exc, 'Fatal read error on pipe transport')
