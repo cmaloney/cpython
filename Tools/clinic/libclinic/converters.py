@@ -1294,6 +1294,9 @@ class self_converter(CConverter):
     def set_template_dict(self, template_dict: TemplateDict) -> None:
         template_dict['self_name'] = self.name
         template_dict['self_type'] = self.parser_type
+        self.set_type_check(template_dict)
+
+    def set_type_check(self, template_dict: TemplateDict) -> None:
         kind = self.function.kind
         cls = self.function.cls
 
@@ -1347,9 +1350,25 @@ class varpos_tuple_converter(VarPosCConverter):
                 # skip self, next is this converter
                 and list(f.parameters.values())[1].is_vararg())
 
+    @property
+    def forwards_tuple(self) -> bool:
+        """Whether the slot passes its args tuple to the helper as argstuple.
+
+        A @vectorcall __new__ or __init__ whose *args takes all positional
+        arguments borrows that tuple; only the vectorcall builds one.
+        """
+        f = self.function
+        return (f.tp_vectorcall
+                and list(f.parameters.values())[1].is_vararg())
+
     def cleanup(self) -> str:
         if self.borrowed:
             return ''
+        if self.forwards_tuple:
+            # Release only a tuple the helper built, not the borrowed one.
+            return (f"if ({self.parser_name} != argstuple) {{\n"
+                    f"    Py_XDECREF({self.parser_name});\n"
+                    f"}}\n")
         return f"""Py_XDECREF({self.parser_name});\n"""
 
     def parse_vararg(self, *, pos_only: int, min_pos: int, max_pos: int,
@@ -1378,6 +1397,15 @@ class varpos_tuple_converter(VarPosCConverter):
                         {paramname} = nargs > {max_pos}
                             ? PyTuple_FromArray({start}, {size})
                             : PyTuple_New(0);
+                        if ({paramname} == NULL) {{{{
+                            goto exit;
+                        }}}}
+                        """
+                elif self.forwards_tuple:
+                    assert not max_pos
+                    return f"""
+                        {paramname} = argstuple ? argstuple
+                            : PyTuple_FromArray(args, nargs);
                         if ({paramname} == NULL) {{{{
                             goto exit;
                         }}}}
@@ -1445,15 +1473,18 @@ class var_keyword_dict_converter(VarKeywordCConverter):
     c_init_default = 'NULL'
 
     def cleanup(self) -> str:
-        # Only the vectorcall builds a dict.
+        # Only the vectorcall builds a dict; the slot's kwargs is borrowed.
         if not self.function.tp_vectorcall:
             return ''
-        return f'Py_XDECREF({self.parser_name});\n'
+        return (f"if ({self.parser_name} != kwargs) {{\n"
+                f"    Py_XDECREF({self.parser_name});\n"
+                f"}}\n")
 
     def parse_var_keyword(self, *, vectorcall: bool) -> str:
         # NULL when there are no keywords: no call allocates an empty dict.
         param_name = self.parser_name
         if vectorcall:
+            assert self.function.tp_vectorcall
             return f"""
                 if (kwnames != NULL) {{{{
                     {param_name} = _PyStack_AsDict(args + nargs, kwnames);
@@ -1461,7 +1492,8 @@ class var_keyword_dict_converter(VarKeywordCConverter):
                         goto exit;
                     }}}}
                 }}}}
+                else {{{{
+                    {param_name} = kwargs;
+                }}}}
                 """
-        if not self.function.tp_vectorcall:
-            return f"{param_name} = kwargs;\n"
-        return f"{param_name} = Py_XNewRef(kwargs);\n"
+        return f"{param_name} = kwargs;\n"

@@ -4887,9 +4887,10 @@ vc_plain_new_impl(PyTypeObject *type, PyObject *a);
 
 static PyObject *
 vc_plain_new_helper(PyTypeObject *type, PyObject *const *args,
-    Py_ssize_t nargs, Py_ssize_t nkw, PyObject *kwargs, PyObject *kwnames)
+    size_t nargsf, PyObject *kwnames, PyObject *kwargs)
 {
     PyObject *return_value = NULL;
+    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
     #if defined(Py_BUILD_CORE) && !defined(Py_BUILD_CORE_MODULE)
 
     #define NUM_KEYWORDS 1
@@ -4918,7 +4919,7 @@ vc_plain_new_helper(PyTypeObject *type, PyObject *const *args,
     };
     #undef KWTUPLE
     PyObject *argsbuf[1];
-    Py_ssize_t noptargs = nargs + nkw - 0;
+    Py_ssize_t noptargs = nargs + (kwargs ? PyDict_GET_SIZE(kwargs) : 0) + (kwnames ? PyTuple_GET_SIZE(kwnames) : 0) - 0;
     PyObject *a = Py_None;
 
     args = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
@@ -4941,36 +4942,19 @@ static PyObject *
 vc_plain_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
 {
     return vc_plain_new_helper(type, _PyTuple_CAST(args)->ob_item,
-        PyTuple_GET_SIZE(args),
-        kwargs ? PyDict_GET_SIZE(kwargs) : 0,
-        kwargs, NULL);
+        PyTuple_GET_SIZE(args), NULL, kwargs);
 }
 
 static PyObject *
 vc_plain_vectorcall(PyObject *type, PyObject *const *args,
     size_t nargsf, PyObject *kwnames)
 {
-    PyObject *return_value = NULL;
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
-    PyObject *a = Py_None;
-
     assert(_PyType_CAST(type)->tp_new == vc_plain_new);
     /* Make sure the type object is immutable: the generated
      * vectorcall doesn't deal e.g. with users reassigning __init__. */
     assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
-    if (kwnames != NULL || nargs > 1) {
-        return vc_plain_new_helper(_PyType_CAST(type), args, nargs,
-            kwnames ? PyTuple_GET_SIZE(kwnames) : 0,
-            NULL, kwnames);
-    }
-    if (nargs < 1) {
-        goto skip_optional;
-    }
-    a = args[0];
-skip_optional:
-    return_value = vc_plain_new_impl(_PyType_CAST(type), a);
-
-    return return_value;
+    return vc_plain_new_helper(_PyType_CAST(type), args, nargsf,
+        kwnames, NULL);
 }
 
 static int
@@ -4978,9 +4962,10 @@ vc_posorkw_init_impl(PyObject *self, PyObject *a, PyObject *b);
 
 static int
 vc_posorkw_init_helper(PyObject *self, PyObject *const *args,
-    Py_ssize_t nargs, Py_ssize_t nkw, PyObject *kwargs, PyObject *kwnames)
+    size_t nargsf, PyObject *kwnames, PyObject *kwargs)
 {
     int return_value = -1;
+    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
     #if defined(Py_BUILD_CORE) && !defined(Py_BUILD_CORE_MODULE)
 
     #define NUM_KEYWORDS 1
@@ -5009,7 +4994,7 @@ vc_posorkw_init_helper(PyObject *self, PyObject *const *args,
     };
     #undef KWTUPLE
     PyObject *argsbuf[2];
-    Py_ssize_t noptargs = nargs + nkw - 1;
+    Py_ssize_t noptargs = nargs + (kwargs ? PyDict_GET_SIZE(kwargs) : 0) + (kwnames ? PyTuple_GET_SIZE(kwnames) : 0) - 1;
     PyObject *a;
     PyObject *b = Py_None;
 
@@ -5036,63 +5021,32 @@ static int
 vc_posorkw_init(PyObject *self, PyObject *args, PyObject *kwargs)
 {
     return vc_posorkw_init_helper(self, _PyTuple_CAST(args)->ob_item,
-        PyTuple_GET_SIZE(args),
-        kwargs ? PyDict_GET_SIZE(kwargs) : 0,
-        kwargs, NULL);
+        PyTuple_GET_SIZE(args), NULL, kwargs);
 }
 
 static PyObject *
 vc_posorkw_vectorcall(PyObject *type, PyObject *const *args,
     size_t nargsf, PyObject *kwnames)
 {
-    PyObject *return_value = NULL;
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
     PyObject *self;
     int _result;
-    PyObject *a;
-    PyObject *b = Py_None;
 
     assert(_PyType_CAST(type)->tp_init == vc_posorkw_init);
     /* Make sure the type object is immutable: the generated
      * vectorcall doesn't deal e.g. with users reassigning __init__. */
     assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
-    if (kwnames != NULL || nargs < 1 || nargs > 2) {
-        self = _PyType_CAST(type)->tp_new(_PyType_CAST(type),
-            (PyObject *)&_Py_SINGLETON(tuple_empty), NULL);
-        if (self == NULL) {
-            return NULL;
-        }
-        _result = vc_posorkw_init_helper(self, args, nargs,
-            kwnames ? PyTuple_GET_SIZE(kwnames) : 0,
-            NULL, kwnames);
-        if (_result != 0) {
-            Py_DECREF(self);
-            return NULL;
-        }
-        return self;
-    }
-    a = args[0];
-    if (nargs < 2) {
-        goto skip_optional;
-    }
-    b = args[1];
-skip_optional:
     self = _PyType_CAST(type)->tp_new(_PyType_CAST(type),
         (PyObject *)&_Py_SINGLETON(tuple_empty), NULL);
     if (self == NULL) {
-        goto exit;
+        return NULL;
     }
-    Py_BEGIN_CRITICAL_SECTION(self);
-    _result = vc_posorkw_init_impl((PyObject *)self, a, b);
-    Py_END_CRITICAL_SECTION();
+    _result = vc_posorkw_init_helper(self, args, nargsf,
+        kwnames, NULL);
     if (_result != 0) {
         Py_DECREF(self);
-        goto exit;
+        return NULL;
     }
-    return_value = self;
-
-exit:
-    return return_value;
+    return self;
 }
 
 static PyObject *
@@ -5100,9 +5054,10 @@ vc_base_new_impl(PyTypeObject *type, PyObject *a, PyObject *b);
 
 static PyObject *
 vc_base_new_helper(PyTypeObject *type, PyObject *const *args,
-    Py_ssize_t nargs, Py_ssize_t nkw, PyObject *kwargs, PyObject *kwnames)
+    size_t nargsf, PyObject *kwnames, PyObject *kwargs)
 {
     PyObject *return_value = NULL;
+    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
     #if defined(Py_BUILD_CORE) && !defined(Py_BUILD_CORE_MODULE)
 
     #define NUM_KEYWORDS 1
@@ -5131,7 +5086,7 @@ vc_base_new_helper(PyTypeObject *type, PyObject *const *args,
     };
     #undef KWTUPLE
     PyObject *argsbuf[2];
-    Py_ssize_t noptargs = nargs + nkw - 1;
+    Py_ssize_t noptargs = nargs + (kwargs ? PyDict_GET_SIZE(kwargs) : 0) + (kwnames ? PyTuple_GET_SIZE(kwnames) : 0) - 1;
     PyObject *a;
     PyObject *b = Py_None;
 
@@ -5156,38 +5111,19 @@ static PyObject *
 vc_base_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
 {
     return vc_base_new_helper(type, _PyTuple_CAST(args)->ob_item,
-        PyTuple_GET_SIZE(args),
-        kwargs ? PyDict_GET_SIZE(kwargs) : 0,
-        kwargs, NULL);
+        PyTuple_GET_SIZE(args), NULL, kwargs);
 }
 
 static PyObject *
 vc_base_vectorcall(PyObject *type, PyObject *const *args,
     size_t nargsf, PyObject *kwnames)
 {
-    PyObject *return_value = NULL;
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
-    PyObject *a;
-    PyObject *b = Py_None;
-
     assert(_PyType_CAST(type)->tp_new == vc_base_new);
     /* Make sure the type object is immutable: the generated
      * vectorcall doesn't deal e.g. with users reassigning __init__. */
     assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
-    if (kwnames != NULL || nargs < 1 || nargs > 2) {
-        return vc_base_new_helper(_PyType_CAST(type), args, nargs,
-            kwnames ? PyTuple_GET_SIZE(kwnames) : 0,
-            NULL, kwnames);
-    }
-    a = args[0];
-    if (nargs < 2) {
-        goto skip_optional;
-    }
-    b = args[1];
-skip_optional:
-    return_value = vc_base_new_impl(_PyType_CAST(type), a, b);
-
-    return return_value;
+    return vc_base_new_helper(_PyType_CAST(type), args, nargsf,
+        kwnames, NULL);
 }
 
 static PyObject *
@@ -5195,9 +5131,10 @@ vc_kwonly_new_impl(PyTypeObject *type, PyObject *a, PyObject *b);
 
 static PyObject *
 vc_kwonly_new_helper(PyTypeObject *type, PyObject *const *args,
-    Py_ssize_t nargs, Py_ssize_t nkw, PyObject *kwargs, PyObject *kwnames)
+    size_t nargsf, PyObject *kwnames, PyObject *kwargs)
 {
     PyObject *return_value = NULL;
+    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
     #if defined(Py_BUILD_CORE) && !defined(Py_BUILD_CORE_MODULE)
 
     #define NUM_KEYWORDS 2
@@ -5226,7 +5163,7 @@ vc_kwonly_new_helper(PyTypeObject *type, PyObject *const *args,
     };
     #undef KWTUPLE
     PyObject *argsbuf[2];
-    Py_ssize_t noptargs = nargs + nkw - 1;
+    Py_ssize_t noptargs = nargs + (kwargs ? PyDict_GET_SIZE(kwargs) : 0) + (kwnames ? PyTuple_GET_SIZE(kwnames) : 0) - 1;
     PyObject *a;
     PyObject *b = Py_None;
 
@@ -5251,24 +5188,19 @@ static PyObject *
 vc_kwonly_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
 {
     return vc_kwonly_new_helper(type, _PyTuple_CAST(args)->ob_item,
-        PyTuple_GET_SIZE(args),
-        kwargs ? PyDict_GET_SIZE(kwargs) : 0,
-        kwargs, NULL);
+        PyTuple_GET_SIZE(args), NULL, kwargs);
 }
 
 static PyObject *
 vc_kwonly_vectorcall(PyObject *type, PyObject *const *args,
     size_t nargsf, PyObject *kwnames)
 {
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
-
     assert(_PyType_CAST(type)->tp_new == vc_kwonly_new);
     /* Make sure the type object is immutable: the generated
      * vectorcall doesn't deal e.g. with users reassigning __init__. */
     assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
-    return vc_kwonly_new_helper(_PyType_CAST(type), args, nargs,
-        kwnames ? PyTuple_GET_SIZE(kwnames) : 0,
-        NULL, kwnames);
+    return vc_kwonly_new_helper(_PyType_CAST(type), args, nargsf,
+        kwnames, NULL);
 }
 
 static PyObject *
@@ -5276,35 +5208,8 @@ vc_kwds_new_impl(PyTypeObject *type, PyObject *a, PyObject *b,
                  PyObject *kwds);
 
 static PyObject *
-vc_kwds_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
-{
-    PyObject *return_value = NULL;
-    PyObject *a;
-    PyObject *b = Py_None;
-    PyObject *__clinic_kwds = NULL;
-
-    if (!_PyArg_CheckPositional("VcKwds", PyTuple_GET_SIZE(args), 1, 2)) {
-        goto exit;
-    }
-    a = PyTuple_GET_ITEM(args, 0);
-    if (PyTuple_GET_SIZE(args) < 2) {
-        goto skip_optional;
-    }
-    b = PyTuple_GET_ITEM(args, 1);
-skip_optional:
-    __clinic_kwds = Py_XNewRef(kwargs);
-    return_value = vc_kwds_new_impl(type, a, b, __clinic_kwds);
-
-exit:
-    /* Cleanup for kwds */
-    Py_XDECREF(__clinic_kwds);
-
-    return return_value;
-}
-
-static PyObject *
-vc_kwds_vectorcall(PyObject *type, PyObject *const *args,
-    size_t nargsf, PyObject *kwnames)
+vc_kwds_new_helper(PyTypeObject *type, PyObject *const *args,
+    size_t nargsf, PyObject *kwnames, PyObject *kwargs)
 {
     PyObject *return_value = NULL;
     Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
@@ -5312,10 +5217,6 @@ vc_kwds_vectorcall(PyObject *type, PyObject *const *args,
     PyObject *b = Py_None;
     PyObject *__clinic_kwds = NULL;
 
-    assert(_PyType_CAST(type)->tp_new == vc_kwds_new);
-    /* Make sure the type object is immutable: the generated
-     * vectorcall doesn't deal e.g. with users reassigning __init__. */
-    assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
     if (!_PyArg_CheckPositional("VcKwds", nargs, 1, 2)) {
         goto exit;
     }
@@ -5331,12 +5232,36 @@ skip_optional:
             goto exit;
         }
     }
-    return_value = vc_kwds_new_impl(_PyType_CAST(type), a, b, __clinic_kwds);
+    else {
+        __clinic_kwds = kwargs;
+    }
+    return_value = vc_kwds_new_impl(type, a, b, __clinic_kwds);
 
 exit:
     /* Cleanup for kwds */
-    Py_XDECREF(__clinic_kwds);
+    if (__clinic_kwds != kwargs) {
+        Py_XDECREF(__clinic_kwds);
+    }
 
     return return_value;
 }
-/*[clinic end generated code: output=74c036dd10289778 input=a9049054013a1b77]*/
+
+static PyObject *
+vc_kwds_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
+{
+    return vc_kwds_new_helper(type, _PyTuple_CAST(args)->ob_item,
+        PyTuple_GET_SIZE(args), NULL, kwargs);
+}
+
+static PyObject *
+vc_kwds_vectorcall(PyObject *type, PyObject *const *args,
+    size_t nargsf, PyObject *kwnames)
+{
+    assert(_PyType_CAST(type)->tp_new == vc_kwds_new);
+    /* Make sure the type object is immutable: the generated
+     * vectorcall doesn't deal e.g. with users reassigning __init__. */
+    assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
+    return vc_kwds_new_helper(_PyType_CAST(type), args, nargsf,
+        kwnames, NULL);
+}
+/*[clinic end generated code: output=508304e5c2c82f59 input=a9049054013a1b77]*/

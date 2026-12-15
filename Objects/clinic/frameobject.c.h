@@ -18,20 +18,28 @@ static PyObject *
 framelocalsproxy_new_impl(PyTypeObject *type, PyObject *frame);
 
 static PyObject *
-framelocalsproxy_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
+framelocalsproxy_new_helper(PyTypeObject *type, PyObject *const *args,
+    size_t nargsf, PyObject *kwnames, PyObject *kwargs)
 {
     PyObject *return_value = NULL;
-    PyTypeObject *base_tp = &PyFrameLocalsProxy_Type;
+    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
     PyObject *frame;
 
-    if ((type == base_tp || type->tp_init == base_tp->tp_init) &&
-        !_PyArg_NoKeywords("FrameLocalsProxy", kwargs)) {
+    if (kwargs || kwnames) {
+        PyTypeObject *base_tp = &PyFrameLocalsProxy_Type;
+
+        if ((type == base_tp || type->tp_init == base_tp->tp_init) &&
+            !_PyArg_NoKeywords("FrameLocalsProxy", kwargs)) {
+            goto exit;
+        }
+        if (!_PyArg_NoKwnames("FrameLocalsProxy", kwnames)) {
+            goto exit;
+        }
+    }
+    if (!_PyArg_CheckPositional("FrameLocalsProxy", nargs, 1, 1)) {
         goto exit;
     }
-    if (!_PyArg_CheckPositional("FrameLocalsProxy", PyTuple_GET_SIZE(args), 1, 1)) {
-        goto exit;
-    }
-    frame = PyTuple_GET_ITEM(args, 0);
+    frame = args[0];
     return_value = framelocalsproxy_new_impl(type, frame);
 
 exit:
@@ -39,28 +47,22 @@ exit:
 }
 
 static PyObject *
+framelocalsproxy_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
+{
+    return framelocalsproxy_new_helper(type, _PyTuple_CAST(args)->ob_item,
+        PyTuple_GET_SIZE(args), NULL, kwargs);
+}
+
+static PyObject *
 framelocalsproxy_vectorcall(PyObject *type, PyObject *const *args,
     size_t nargsf, PyObject *kwnames)
 {
-    PyObject *return_value = NULL;
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
-    PyObject *frame;
-
     assert(_PyType_CAST(type)->tp_new == framelocalsproxy_new);
     /* Make sure the type object is immutable: the generated
      * vectorcall doesn't deal e.g. with users reassigning __init__. */
     assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
-    if (!_PyArg_NoKwnames("FrameLocalsProxy", kwnames)) {
-        goto exit;
-    }
-    if (!_PyArg_CheckPositional("FrameLocalsProxy", nargs, 1, 1)) {
-        goto exit;
-    }
-    frame = args[0];
-    return_value = framelocalsproxy_new_impl(_PyType_CAST(type), frame);
-
-exit:
-    return return_value;
+    return framelocalsproxy_new_helper(_PyType_CAST(type), args, nargsf,
+        kwnames, NULL);
 }
 
 PyDoc_STRVAR(frame_locals__doc__,
@@ -381,4 +383,4 @@ frame_repr(PyObject *self)
 
 #define FRAME_F_GENERATOR_GETSETDEF {"f_generator", (getter)frame_generator_get, (setter)NULL, frame_generator__doc__},
 
-/*[clinic end generated code: output=e6d74bb87e4b1a95 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=a88b61ce86b78b44 input=a9049054013a1b77]*/

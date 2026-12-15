@@ -15,9 +15,10 @@ interpolation_new_impl(PyTypeObject *type, PyObject *value,
 
 static PyObject *
 interpolation_new_helper(PyTypeObject *type, PyObject *const *args,
-    Py_ssize_t nargs, Py_ssize_t nkw, PyObject *kwargs, PyObject *kwnames)
+    size_t nargsf, PyObject *kwnames, PyObject *kwargs)
 {
     PyObject *return_value = NULL;
+    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
     #if defined(Py_BUILD_CORE) && !defined(Py_BUILD_CORE_MODULE)
 
     #define NUM_KEYWORDS 4
@@ -46,7 +47,7 @@ interpolation_new_helper(PyTypeObject *type, PyObject *const *args,
     };
     #undef KWTUPLE
     PyObject *argsbuf[4];
-    Py_ssize_t noptargs = nargs + nkw - 1;
+    Py_ssize_t noptargs = nargs + (kwargs ? PyDict_GET_SIZE(kwargs) : 0) + (kwnames ? PyTuple_GET_SIZE(kwnames) : 0) - 1;
     PyObject *value;
     PyObject *expression = &_Py_STR(empty);
     PyObject *conversion = Py_None;
@@ -95,58 +96,18 @@ static PyObject *
 interpolation_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
 {
     return interpolation_new_helper(type, _PyTuple_CAST(args)->ob_item,
-        PyTuple_GET_SIZE(args),
-        kwargs ? PyDict_GET_SIZE(kwargs) : 0,
-        kwargs, NULL);
+        PyTuple_GET_SIZE(args), NULL, kwargs);
 }
 
 static PyObject *
 interpolation_vectorcall(PyObject *type, PyObject *const *args,
     size_t nargsf, PyObject *kwnames)
 {
-    PyObject *return_value = NULL;
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
-    PyObject *value;
-    PyObject *expression = &_Py_STR(empty);
-    PyObject *conversion = Py_None;
-    PyObject *format_spec = &_Py_STR(empty);
-
     assert(_PyType_CAST(type)->tp_new == interpolation_new);
     /* Make sure the type object is immutable: the generated
      * vectorcall doesn't deal e.g. with users reassigning __init__. */
     assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
-    if (kwnames != NULL || nargs < 1 || nargs > 4) {
-        return interpolation_new_helper(_PyType_CAST(type), args, nargs,
-            kwnames ? PyTuple_GET_SIZE(kwnames) : 0,
-            NULL, kwnames);
-    }
-    value = args[0];
-    if (nargs < 2) {
-        goto skip_optional;
-    }
-    if (!PyUnicode_Check(args[1])) {
-        _PyArg_BadArgument("Interpolation", "argument 'expression'", "str", args[1]);
-        goto exit;
-    }
-    expression = args[1];
-    if (nargs < 3) {
-        goto skip_optional;
-    }
-    if (!_conversion_converter(args[2], &conversion)) {
-        goto exit;
-    }
-    if (nargs < 4) {
-        goto skip_optional;
-    }
-    if (!PyUnicode_Check(args[3])) {
-        _PyArg_BadArgument("Interpolation", "argument 'format_spec'", "str", args[3]);
-        goto exit;
-    }
-    format_spec = args[3];
-skip_optional:
-    return_value = interpolation_new_impl(_PyType_CAST(type), value, expression, conversion, format_spec);
-
-exit:
-    return return_value;
+    return interpolation_new_helper(_PyType_CAST(type), args, nargsf,
+        kwnames, NULL);
 }
-/*[clinic end generated code: output=21b0797b0aedb691 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=e6f5afdb35d06e72 input=a9049054013a1b77]*/

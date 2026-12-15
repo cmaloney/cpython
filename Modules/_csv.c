@@ -670,9 +670,7 @@ _csv_Dialect___replace___impl(DialectObj *self, PyObject *changes)
 /*[clinic end generated code: output=8f692c2c63a61b50 input=154beb565fbabd4c]*/
 {
     PyObject *const args[1] = {(PyObject *)self};
-    return dialect_new_helper(Py_TYPE(self), args, 1,
-                              changes ? PyDict_GET_SIZE(changes) : 0,
-                              changes, NULL);
+    return dialect_new_helper(Py_TYPE(self), args, 1, NULL, changes);
 }
 
 static struct PyMethodDef dialect_methods[] = {

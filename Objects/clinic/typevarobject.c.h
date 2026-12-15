@@ -220,9 +220,10 @@ paramspecargs_new_impl(PyTypeObject *type, PyObject *origin);
 
 static PyObject *
 paramspecargs_new_helper(PyTypeObject *type, PyObject *const *args,
-    Py_ssize_t nargs, Py_ssize_t nkw, PyObject *kwargs, PyObject *kwnames)
+    size_t nargsf, PyObject *kwnames, PyObject *kwargs)
 {
     PyObject *return_value = NULL;
+    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
     #if defined(Py_BUILD_CORE) && !defined(Py_BUILD_CORE_MODULE)
 
     #define NUM_KEYWORDS 1
@@ -269,32 +270,19 @@ static PyObject *
 paramspecargs_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
 {
     return paramspecargs_new_helper(type, _PyTuple_CAST(args)->ob_item,
-        PyTuple_GET_SIZE(args),
-        kwargs ? PyDict_GET_SIZE(kwargs) : 0,
-        kwargs, NULL);
+        PyTuple_GET_SIZE(args), NULL, kwargs);
 }
 
 static PyObject *
 paramspecargs_vectorcall(PyObject *type, PyObject *const *args,
     size_t nargsf, PyObject *kwnames)
 {
-    PyObject *return_value = NULL;
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
-    PyObject *origin;
-
     assert(_PyType_CAST(type)->tp_new == paramspecargs_new);
     /* Make sure the type object is immutable: the generated
      * vectorcall doesn't deal e.g. with users reassigning __init__. */
     assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
-    if (kwnames != NULL || nargs < 1 || nargs > 1) {
-        return paramspecargs_new_helper(_PyType_CAST(type), args, nargs,
-            kwnames ? PyTuple_GET_SIZE(kwnames) : 0,
-            NULL, kwnames);
-    }
-    origin = args[0];
-    return_value = paramspecargs_new_impl(_PyType_CAST(type), origin);
-
-    return return_value;
+    return paramspecargs_new_helper(_PyType_CAST(type), args, nargsf,
+        kwnames, NULL);
 }
 
 PyDoc_STRVAR(paramspeckwargs_new__doc__,
@@ -308,9 +296,10 @@ paramspeckwargs_new_impl(PyTypeObject *type, PyObject *origin);
 
 static PyObject *
 paramspeckwargs_new_helper(PyTypeObject *type, PyObject *const *args,
-    Py_ssize_t nargs, Py_ssize_t nkw, PyObject *kwargs, PyObject *kwnames)
+    size_t nargsf, PyObject *kwnames, PyObject *kwargs)
 {
     PyObject *return_value = NULL;
+    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
     #if defined(Py_BUILD_CORE) && !defined(Py_BUILD_CORE_MODULE)
 
     #define NUM_KEYWORDS 1
@@ -357,32 +346,19 @@ static PyObject *
 paramspeckwargs_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
 {
     return paramspeckwargs_new_helper(type, _PyTuple_CAST(args)->ob_item,
-        PyTuple_GET_SIZE(args),
-        kwargs ? PyDict_GET_SIZE(kwargs) : 0,
-        kwargs, NULL);
+        PyTuple_GET_SIZE(args), NULL, kwargs);
 }
 
 static PyObject *
 paramspeckwargs_vectorcall(PyObject *type, PyObject *const *args,
     size_t nargsf, PyObject *kwnames)
 {
-    PyObject *return_value = NULL;
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
-    PyObject *origin;
-
     assert(_PyType_CAST(type)->tp_new == paramspeckwargs_new);
     /* Make sure the type object is immutable: the generated
      * vectorcall doesn't deal e.g. with users reassigning __init__. */
     assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
-    if (kwnames != NULL || nargs < 1 || nargs > 1) {
-        return paramspeckwargs_new_helper(_PyType_CAST(type), args, nargs,
-            kwnames ? PyTuple_GET_SIZE(kwnames) : 0,
-            NULL, kwnames);
-    }
-    origin = args[0];
-    return_value = paramspeckwargs_new_impl(_PyType_CAST(type), origin);
-
-    return return_value;
+    return paramspeckwargs_new_helper(_PyType_CAST(type), args, nargsf,
+        kwnames, NULL);
 }
 
 PyDoc_STRVAR(paramspec_new__doc__,
@@ -800,9 +776,10 @@ typealias_new_impl(PyTypeObject *type, PyObject *name, PyObject *value,
 
 static PyObject *
 typealias_new_helper(PyTypeObject *type, PyObject *const *args,
-    Py_ssize_t nargs, Py_ssize_t nkw, PyObject *kwargs, PyObject *kwnames)
+    size_t nargsf, PyObject *kwnames, PyObject *kwargs)
 {
     PyObject *return_value = NULL;
+    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
     #if defined(Py_BUILD_CORE) && !defined(Py_BUILD_CORE_MODULE)
 
     #define NUM_KEYWORDS 4
@@ -831,7 +808,7 @@ typealias_new_helper(PyTypeObject *type, PyObject *const *args,
     };
     #undef KWTUPLE
     PyObject *argsbuf[4];
-    Py_ssize_t noptargs = nargs + nkw - 2;
+    Py_ssize_t noptargs = nargs + (kwargs ? PyDict_GET_SIZE(kwargs) : 0) + (kwnames ? PyTuple_GET_SIZE(kwnames) : 0) - 2;
     PyObject *name;
     PyObject *value;
     PyObject *type_params = NULL;
@@ -869,23 +846,18 @@ static PyObject *
 typealias_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
 {
     return typealias_new_helper(type, _PyTuple_CAST(args)->ob_item,
-        PyTuple_GET_SIZE(args),
-        kwargs ? PyDict_GET_SIZE(kwargs) : 0,
-        kwargs, NULL);
+        PyTuple_GET_SIZE(args), NULL, kwargs);
 }
 
 static PyObject *
 typealias_vectorcall(PyObject *type, PyObject *const *args,
     size_t nargsf, PyObject *kwnames)
 {
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
-
     assert(_PyType_CAST(type)->tp_new == typealias_new);
     /* Make sure the type object is immutable: the generated
      * vectorcall doesn't deal e.g. with users reassigning __init__. */
     assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
-    return typealias_new_helper(_PyType_CAST(type), args, nargs,
-        kwnames ? PyTuple_GET_SIZE(kwnames) : 0,
-        NULL, kwnames);
+    return typealias_new_helper(_PyType_CAST(type), args, nargsf,
+        kwnames, NULL);
 }
-/*[clinic end generated code: output=ba161a87dfdfc42c input=a9049054013a1b77]*/
+/*[clinic end generated code: output=e134783de11c025d input=a9049054013a1b77]*/

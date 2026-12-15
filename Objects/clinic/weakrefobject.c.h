@@ -35,47 +35,24 @@ weakref_ref_new_impl(PyTypeObject *type, PyObject *object,
                      PyObject *callback);
 
 static PyObject *
-weakref_ref_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
-{
-    PyObject *return_value = NULL;
-    PyTypeObject *base_tp = &_PyWeakref_RefType;
-    PyObject *object;
-    PyObject *callback = NULL;
-
-    if ((type == base_tp || type->tp_init == base_tp->tp_init) &&
-        !_PyArg_NoKeywords("ReferenceType", kwargs)) {
-        goto exit;
-    }
-    if (!_PyArg_CheckPositional("ReferenceType", PyTuple_GET_SIZE(args), 1, 2)) {
-        goto exit;
-    }
-    object = PyTuple_GET_ITEM(args, 0);
-    if (PyTuple_GET_SIZE(args) < 2) {
-        goto skip_optional;
-    }
-    callback = PyTuple_GET_ITEM(args, 1);
-skip_optional:
-    return_value = weakref_ref_new_impl(type, object, callback);
-
-exit:
-    return return_value;
-}
-
-static PyObject *
-weakref_ref_vectorcall(PyObject *type, PyObject *const *args,
-    size_t nargsf, PyObject *kwnames)
+weakref_ref_new_helper(PyTypeObject *type, PyObject *const *args,
+    size_t nargsf, PyObject *kwnames, PyObject *kwargs)
 {
     PyObject *return_value = NULL;
     Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
     PyObject *object;
     PyObject *callback = NULL;
 
-    assert(_PyType_CAST(type)->tp_new == weakref_ref_new);
-    /* Make sure the type object is immutable: the generated
-     * vectorcall doesn't deal e.g. with users reassigning __init__. */
-    assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
-    if (!_PyArg_NoKwnames("ReferenceType", kwnames)) {
-        goto exit;
+    if (kwargs || kwnames) {
+        PyTypeObject *base_tp = &_PyWeakref_RefType;
+
+        if ((type == base_tp || type->tp_init == base_tp->tp_init) &&
+            !_PyArg_NoKeywords("ReferenceType", kwargs)) {
+            goto exit;
+        }
+        if (!_PyArg_NoKwnames("ReferenceType", kwnames)) {
+            goto exit;
+        }
     }
     if (!_PyArg_CheckPositional("ReferenceType", nargs, 1, 2)) {
         goto exit;
@@ -86,10 +63,29 @@ weakref_ref_vectorcall(PyObject *type, PyObject *const *args,
     }
     callback = args[1];
 skip_optional:
-    return_value = weakref_ref_new_impl(_PyType_CAST(type), object, callback);
+    return_value = weakref_ref_new_impl(type, object, callback);
 
 exit:
     return return_value;
+}
+
+static PyObject *
+weakref_ref_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
+{
+    return weakref_ref_new_helper(type, _PyTuple_CAST(args)->ob_item,
+        PyTuple_GET_SIZE(args), NULL, kwargs);
+}
+
+static PyObject *
+weakref_ref_vectorcall(PyObject *type, PyObject *const *args,
+    size_t nargsf, PyObject *kwnames)
+{
+    assert(_PyType_CAST(type)->tp_new == weakref_ref_new);
+    /* Make sure the type object is immutable: the generated
+     * vectorcall doesn't deal e.g. with users reassigning __init__. */
+    assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
+    return weakref_ref_new_helper(_PyType_CAST(type), args, nargsf,
+        kwnames, NULL);
 }
 
 static int
@@ -123,4 +119,4 @@ skip_optional:
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=774282aa1017bab5 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=d72c9dd73f7a2ab2 input=a9049054013a1b77]*/

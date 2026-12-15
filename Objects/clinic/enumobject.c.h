@@ -28,9 +28,10 @@ enum_new_impl(PyTypeObject *type, PyObject *iterable, PyObject *start);
 
 static PyObject *
 enum_new_helper(PyTypeObject *type, PyObject *const *args,
-    Py_ssize_t nargs, Py_ssize_t nkw, PyObject *kwargs, PyObject *kwnames)
+    size_t nargsf, PyObject *kwnames, PyObject *kwargs)
 {
     PyObject *return_value = NULL;
+    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
     #if defined(Py_BUILD_CORE) && !defined(Py_BUILD_CORE_MODULE)
 
     #define NUM_KEYWORDS 2
@@ -59,7 +60,7 @@ enum_new_helper(PyTypeObject *type, PyObject *const *args,
     };
     #undef KWTUPLE
     PyObject *argsbuf[2];
-    Py_ssize_t noptargs = nargs + nkw - 1;
+    Py_ssize_t noptargs = nargs + (kwargs ? PyDict_GET_SIZE(kwargs) : 0) + (kwnames ? PyTuple_GET_SIZE(kwnames) : 0) - 1;
     PyObject *iterable;
     PyObject *start = 0;
 
@@ -84,38 +85,19 @@ static PyObject *
 enum_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
 {
     return enum_new_helper(type, _PyTuple_CAST(args)->ob_item,
-        PyTuple_GET_SIZE(args),
-        kwargs ? PyDict_GET_SIZE(kwargs) : 0,
-        kwargs, NULL);
+        PyTuple_GET_SIZE(args), NULL, kwargs);
 }
 
 static PyObject *
 enum_vectorcall(PyObject *type, PyObject *const *args,
     size_t nargsf, PyObject *kwnames)
 {
-    PyObject *return_value = NULL;
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
-    PyObject *iterable;
-    PyObject *start = 0;
-
     assert(_PyType_CAST(type)->tp_new == enum_new);
     /* Make sure the type object is immutable: the generated
      * vectorcall doesn't deal e.g. with users reassigning __init__. */
     assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
-    if (kwnames != NULL || nargs < 1 || nargs > 2) {
-        return enum_new_helper(_PyType_CAST(type), args, nargs,
-            kwnames ? PyTuple_GET_SIZE(kwnames) : 0,
-            NULL, kwnames);
-    }
-    iterable = args[0];
-    if (nargs < 2) {
-        goto skip_optional;
-    }
-    start = args[1];
-skip_optional:
-    return_value = enum_new_impl(_PyType_CAST(type), iterable, start);
-
-    return return_value;
+    return enum_new_helper(_PyType_CAST(type), args, nargsf,
+        kwnames, NULL);
 }
 
 PyDoc_STRVAR(reversed_new__doc__,
@@ -128,20 +110,28 @@ static PyObject *
 reversed_new_impl(PyTypeObject *type, PyObject *seq);
 
 static PyObject *
-reversed_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
+reversed_new_helper(PyTypeObject *type, PyObject *const *args,
+    size_t nargsf, PyObject *kwnames, PyObject *kwargs)
 {
     PyObject *return_value = NULL;
-    PyTypeObject *base_tp = &PyReversed_Type;
+    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
     PyObject *seq;
 
-    if ((type == base_tp || type->tp_init == base_tp->tp_init) &&
-        !_PyArg_NoKeywords("reversed", kwargs)) {
+    if (kwargs || kwnames) {
+        PyTypeObject *base_tp = &PyReversed_Type;
+
+        if ((type == base_tp || type->tp_init == base_tp->tp_init) &&
+            !_PyArg_NoKeywords("reversed", kwargs)) {
+            goto exit;
+        }
+        if (!_PyArg_NoKwnames("reversed", kwnames)) {
+            goto exit;
+        }
+    }
+    if (!_PyArg_CheckPositional("reversed", nargs, 1, 1)) {
         goto exit;
     }
-    if (!_PyArg_CheckPositional("reversed", PyTuple_GET_SIZE(args), 1, 1)) {
-        goto exit;
-    }
-    seq = PyTuple_GET_ITEM(args, 0);
+    seq = args[0];
     return_value = reversed_new_impl(type, seq);
 
 exit:
@@ -149,27 +139,21 @@ exit:
 }
 
 static PyObject *
+reversed_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
+{
+    return reversed_new_helper(type, _PyTuple_CAST(args)->ob_item,
+        PyTuple_GET_SIZE(args), NULL, kwargs);
+}
+
+static PyObject *
 reversed_vectorcall(PyObject *type, PyObject *const *args,
     size_t nargsf, PyObject *kwnames)
 {
-    PyObject *return_value = NULL;
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
-    PyObject *seq;
-
     assert(_PyType_CAST(type)->tp_new == reversed_new);
     /* Make sure the type object is immutable: the generated
      * vectorcall doesn't deal e.g. with users reassigning __init__. */
     assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
-    if (!_PyArg_NoKwnames("reversed", kwnames)) {
-        goto exit;
-    }
-    if (!_PyArg_CheckPositional("reversed", nargs, 1, 1)) {
-        goto exit;
-    }
-    seq = args[0];
-    return_value = reversed_new_impl(_PyType_CAST(type), seq);
-
-exit:
-    return return_value;
+    return reversed_new_helper(_PyType_CAST(type), args, nargsf,
+        kwnames, NULL);
 }
-/*[clinic end generated code: output=0002a3b568e517cd input=a9049054013a1b77]*/
+/*[clinic end generated code: output=b91a596cae0184a6 input=a9049054013a1b77]*/
