@@ -82,6 +82,50 @@ enum {TYPE_NONE, TYPE_NOT_STARTED, TYPE_READ, TYPE_READINTO, TYPE_WRITE,
       TYPE_WAIT_NAMED_PIPE_AND_CONNECT, TYPE_TRANSMIT_FILE, TYPE_READ_FROM,
       TYPE_WRITE_TO, TYPE_READ_FROM_INTO};
 
+/* Read buffers of short reads are kept for the next WSARecv() of the same
+   size: freeing a large buffer per read makes the Windows heap decommit it,
+   and the next read faults the pages back in. */
+#define READ_BUFFER_CACHE_SIZE 8
+#define READ_BUFFER_CACHE_MAX_BYTES 65536
+#define READ_COPY_MAX_BYTES 4096
+
+typedef struct {
+    PyMutex mutex;
+    int count;
+    PyObject *buffers[READ_BUFFER_CACHE_SIZE];
+} overlapped_state;
+
+static PyObject *
+take_read_buffer(PyTypeObject *type, DWORD size)
+{
+    overlapped_state *st = PyType_GetModuleState(type);
+    PyObject *buf = NULL;
+    PyMutex_Lock(&st->mutex);
+    if (st->count > 0 &&
+        PyBytes_GET_SIZE(st->buffers[st->count - 1]) == (Py_ssize_t)size)
+    {
+        buf = st->buffers[--st->count];
+    }
+    PyMutex_Unlock(&st->mutex);
+    return buf;
+}
+
+/* Steals a reference to buf. */
+static void
+give_read_buffer(PyTypeObject *type, PyObject *buf)
+{
+    overlapped_state *st = PyType_GetModuleState(type);
+    if (PyBytes_GET_SIZE(buf) <= READ_BUFFER_CACHE_MAX_BYTES) {
+        PyMutex_Lock(&st->mutex);
+        if (st->count < READ_BUFFER_CACHE_SIZE) {
+            st->buffers[st->count++] = buf;
+            buf = NULL;
+        }
+        PyMutex_Unlock(&st->mutex);
+    }
+    Py_XDECREF(buf);
+}
+
 typedef struct {
     PyObject_HEAD
     OVERLAPPED overlapped;
@@ -951,9 +995,23 @@ _overlapped_Overlapped_getresult_impl(OverlappedObject *self, BOOL wait)
     switch (self->type) {
         case TYPE_READ:
             assert(PyBytes_CheckExact(self->allocated_buffer));
-            if (transferred != PyBytes_GET_SIZE(self->allocated_buffer) &&
-                _PyBytes_Resize(&self->allocated_buffer, transferred))
-                return NULL;
+            if (transferred != PyBytes_GET_SIZE(self->allocated_buffer)) {
+                if (transferred <= READ_COPY_MAX_BYTES &&
+                    Py_REFCNT(self->allocated_buffer) == 1)
+                {
+                    PyObject *copy = PyBytes_FromStringAndSize(
+                        PyBytes_AS_STRING(self->allocated_buffer), transferred);
+                    if (copy == NULL) {
+                        return NULL;
+                    }
+                    PyObject *old = self->allocated_buffer;
+                    self->allocated_buffer = copy;
+                    give_read_buffer(Py_TYPE(self), old);
+                }
+                else if (_PyBytes_Resize(&self->allocated_buffer, transferred)) {
+                    return NULL;
+                }
+            }
 
             return Py_NewRef(self->allocated_buffer);
         case TYPE_READ_FROM:
@@ -1168,9 +1226,12 @@ _overlapped_Overlapped_WSARecv_impl(OverlappedObject *self, HANDLE handle,
 #if SIZEOF_SIZE_T <= SIZEOF_LONG
     size = Py_MIN(size, (DWORD)PY_SSIZE_T_MAX);
 #endif
-    buf = PyBytes_FromStringAndSize(NULL, Py_MAX(size, 1));
-    if (buf == NULL)
-        return NULL;
+    buf = take_read_buffer(Py_TYPE(self), Py_MAX(size, 1));
+    if (buf == NULL) {
+        buf = PyBytes_FromStringAndSize(NULL, Py_MAX(size, 1));
+        if (buf == NULL)
+            return NULL;
+    }
 
     self->type = TYPE_READ;
     self->handle = handle;
@@ -2090,11 +2151,30 @@ static PyModuleDef_Slot overlapped_slots[] = {
     {0, NULL}
 };
 
+static int
+overlapped_clear(PyObject *module)
+{
+    overlapped_state *st = PyModule_GetState(module);
+    while (st->count > 0) {
+        Py_CLEAR(st->buffers[--st->count]);
+    }
+    return 0;
+}
+
+static void
+overlapped_free(void *module)
+{
+    (void)overlapped_clear((PyObject *)module);
+}
+
 static struct PyModuleDef overlapped_module = {
     .m_base = PyModuleDef_HEAD_INIT,
     .m_name = "_overlapped",
+    .m_size = sizeof(overlapped_state),
     .m_methods = overlapped_functions,
     .m_slots = overlapped_slots,
+    .m_clear = overlapped_clear,
+    .m_free = overlapped_free,
 };
 
 PyMODINIT_FUNC
