@@ -951,9 +951,21 @@ _overlapped_Overlapped_getresult_impl(OverlappedObject *self, BOOL wait)
     switch (self->type) {
         case TYPE_READ:
             assert(PyBytes_CheckExact(self->allocated_buffer));
-            if (transferred != PyBytes_GET_SIZE(self->allocated_buffer) &&
-                _PyBytes_Resize(&self->allocated_buffer, transferred))
-                return NULL;
+            if (transferred != PyBytes_GET_SIZE(self->allocated_buffer)) {
+                /* Copying a short read out is cheaper than shrinking a
+                   large buffer with realloc(). */
+                if (transferred <= 4096) {
+                    PyObject *copy = PyBytes_FromStringAndSize(
+                        PyBytes_AS_STRING(self->allocated_buffer), transferred);
+                    if (copy == NULL) {
+                        return NULL;
+                    }
+                    Py_SETREF(self->allocated_buffer, copy);
+                }
+                else if (_PyBytes_Resize(&self->allocated_buffer, transferred)) {
+                    return NULL;
+                }
+            }
 
             return Py_NewRef(self->allocated_buffer);
         case TYPE_READ_FROM:
