@@ -1,0 +1,3 @@
+I/O that completes while :class:`asyncio.ProactorEventLoop` is interrupted, for
+example by :exc:`KeyboardInterrupt`, is no longer lost, and closing the loop
+no longer hangs on it.

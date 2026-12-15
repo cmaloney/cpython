@@ -754,7 +754,7 @@ class IocpProactor:
         """
         err, transferred, key, address = status
         try:
-            f, ov, obj, callback = self._cache.pop(address)
+            f, ov, obj, callback = self._cache[address]
         except KeyError:
             if self._loop.get_debug():
                 self._loop.call_exception_handler({
@@ -769,6 +769,9 @@ class IocpProactor:
             if key not in (0, _overlapped.INVALID_HANDLE_VALUE):
                 _winapi.CloseHandle(key)
             return
+        if not isinstance(f, _OverlappedFuture):
+            # _poll() cannot recover waits: unregister them right away.
+            del self._cache[address]
 
         if obj in self._stopped_serving:
             f.cancel()
@@ -785,6 +788,9 @@ class IocpProactor:
                 self._results.append(f)
             finally:
                 f = None
+        # Unregister only now, so that _poll() can still find the operation
+        # if this was interrupted.
+        self._cache.pop(address, None)
 
     def _poll(self, timeout=None):
         if timeout is None:
@@ -798,14 +804,27 @@ class IocpProactor:
             if ms >= INFINITE:
                 raise ValueError("timeout too big")
 
-        while True:
-            status = _overlapped.GetQueuedCompletionStatus(self._iocp, ms)
-            if status is None:
-                break
-            ms = 0
+        try:
+            while True:
+                status = _overlapped.GetQueuedCompletionStatus(self._iocp, ms)
+                if status is None:
+                    break
+                ms = 0
 
-            # gh-154971: split out so custom event loops can call it directly
-            self._process_completion_status(status)
+                # gh-154971: split out so custom loops can call it directly
+                self._process_completion_status(status)
+        except BaseException:
+            # Interrupted (e.g. by KeyboardInterrupt), maybe after dequeuing
+            # completions: finish I/O that has completed, as _register()
+            # does. It stays registered until its completion is dequeued.
+            for address, entry in list(self._cache.items()):
+                f, ov = entry[:2]
+                if (isinstance(f, _OverlappedFuture) and not ov.pending
+                        and not f.done()):
+                    self._process_completion_status((0, None, 0, address))
+                    self._cache[address] = entry
+            f = entry = None
+            raise
 
         # Remove unregistered futures
         for ov in self._unregistered:
@@ -859,6 +878,12 @@ class IocpProactor:
 
             # handle a few events, or timeout
             self._poll(msg_update)
+
+            # The port is empty: completions of I/O that has completed were
+            # lost (e.g. by a custom event loop, gh-154971).
+            if all(isinstance(f, _OverlappedFuture) and not ov.pending
+                   for f, ov, obj, callback in self._cache.values()):
+                break
 
         self._results = []
 

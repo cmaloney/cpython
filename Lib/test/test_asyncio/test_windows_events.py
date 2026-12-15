@@ -383,6 +383,54 @@ class ProactorTests(WindowsEventsTestCase):
         self.assertTrue(fut.done())
         self.assertEqual(fut.result(), b'data')
 
+    def test_poll_interrupted(self):
+        # Completions dequeued by an interrupted _poll() (e.g. by
+        # KeyboardInterrupt) still finish their operations, and close()
+        # does not wait for them.
+        gqcs = _overlapped.GetQueuedCompletionStatus
+
+        def dequeue_and_raise(*args):
+            gqcs(*args)
+            raise ZeroDivisionError
+
+        class RaiseOnce:
+            raised = False
+
+            def __contains__(self, obj):
+                if not self.raised:
+                    self.raised = True
+                    raise ZeroDivisionError
+                return False
+
+        proactor = self.loop._proactor
+        a, b = socket.socketpair()
+        self.addCleanup(a.close)
+        self.addCleanup(b.close)
+        patches = [
+            # Right after the completion is dequeued
+            mock.patch.object(_overlapped, 'GetQueuedCompletionStatus',
+                              side_effect=dequeue_and_raise),
+            # While the operation is being finished
+            mock.patch.object(proactor, '_stopped_serving', RaiseOnce()),
+        ]
+
+        for patch in patches:
+            fut = proactor.recv(a, 100)
+            b.send(b'data')
+            with patch, self.assertRaises(ZeroDivisionError):
+                proactor._poll(support.SHORT_TIMEOUT)
+            self.assertEqual(fut.result(), b'data')
+
+        # A custom event loop (gh-154971) dequeues a completion and is
+        # interrupted before processing it.
+        proactor.recv(a, 100)
+        b.send(b'data')
+        timeout = int(support.SHORT_TIMEOUT * 1000)
+        self.assertIsNotNone(
+            _overlapped.GetQueuedCompletionStatus(proactor._iocp, timeout))
+        proactor.close()
+        self.assertIsNone(proactor._iocp)
+
 
 class ProactorPipeObjectSupportTests(unittest.TestCase):
 
