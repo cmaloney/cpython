@@ -4991,6 +4991,11 @@ class ClinicFunctionalTest(unittest.TestCase):
         self.assertEqual(ac_tester.keywords_opt(1, 2, c=3), (1, 2, 3))
         self.assertEqual(ac_tester.keywords_opt(a=1, c=3), (1, None, 3))
         self.assertEqual(ac_tester.keywords_opt(a=1, b=2, c=3), (1, 2, 3))
+        errmsg = re.escape("given by name ('a') and position (1)")
+        self.assertRaisesRegex(TypeError, errmsg, ac_tester.keywords_opt, 1, a=2)
+        from _testcapi import pyobject_vectorcall
+        self.assertRaises(TypeError, pyobject_vectorcall,
+                          ac_tester.keywords_opt, (1, 2, 3), ('b', 'b'))
 
     def test_keywords_opt_kwonly(self):
         self.assertEqual(ac_tester.keywords_opt_kwonly(1), (1, None, None, None))

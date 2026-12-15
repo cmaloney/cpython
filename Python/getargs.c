@@ -2497,12 +2497,13 @@ vgetargskeywordsfast(PyObject *args, PyObject *keywords,
 
 #undef _PyArg_UnpackKeywords
 
-PyObject * const *
-_PyArg_UnpackKeywords(PyObject *const *args, Py_ssize_t nargs,
-                      PyObject *kwargs, PyObject *kwnames,
-                      struct _PyArg_Parser *parser,
-                      int minpos, int maxpos, int minkw, int varpos,
-                      PyObject **buf)
+/* The general case of _PyArg_UnpackKeywords() (below). */
+static Py_NO_INLINE PyObject * const *
+unpack_keywords_general(PyObject *const *args, Py_ssize_t nargs,
+                        PyObject *kwargs, PyObject *kwnames,
+                        struct _PyArg_Parser *parser,
+                        int minpos, int maxpos, int minkw, int varpos,
+                        PyObject **buf)
 {
     PyObject *kwtuple;
     PyObject *keyword;
@@ -2674,6 +2675,72 @@ _PyArg_UnpackKeywords(PyObject *const *args, Py_ssize_t nargs,
     }
 
     return buf;
+}
+
+/* Fast path for keyword arguments passed by vectorcall: walk kwnames once
+   and store borrowed references in the parameters' slots.  Anything unusual,
+   including every error, is left to unpack_keywords_general(). */
+PyObject * const *
+_PyArg_UnpackKeywords(PyObject *const *args, Py_ssize_t nargs,
+                      PyObject *kwargs, PyObject *kwnames,
+                      struct _PyArg_Parser *parser,
+                      int minpos, int maxpos, int minkw, int varpos,
+                      PyObject **buf)
+{
+    if (kwnames != NULL && kwargs == NULL && !varpos && args != NULL
+        && parser != NULL && PyTuple_Check(kwnames)
+        && _Py_atomic_load_uint8(&parser->once.v) == _Py_ONCE_INITIALIZED)
+    {
+        PyObject *kwtuple = parser->kwtuple;
+        Py_ssize_t nkw = PyTuple_GET_SIZE(kwtuple);
+        Py_ssize_t nkwargs = PyTuple_GET_SIZE(kwnames);
+        int posonly = parser->pos;
+        int maxargs = posonly + (int)nkw;
+        int reqlimit = minkw ? maxpos + minkw : minpos;
+        int first = Py_MAX((int)nargs, posonly);
+        if (nargs > maxpos || nargs < Py_MIN(posonly, minpos)
+            || nargs + nkwargs > maxargs || maxargs - first > 64
+            || minpos > maxargs || reqlimit > maxargs)
+        {
+            goto general;
+        }
+        uint64_t filled = 0;  // bit (slot - first) is set for a filled slot
+        for (Py_ssize_t j = 0; j < nkwargs; j++) {
+            PyObject *name = PyTuple_GET_ITEM(kwnames, j);
+            Py_ssize_t k = 0;
+            while (k < nkw && PyTuple_GET_ITEM(kwtuple, k) != name) {
+                k++;
+            }
+            if (k == nkw && PyUnicode_Check(name)) {
+                for (k = 0; k < nkw; k++) {
+                    if (_PyUnicode_Equal(PyTuple_GET_ITEM(kwtuple, k), name)) {
+                        break;
+                    }
+                }
+            }
+            int bit = (int)k + posonly - first;
+            if (k == nkw || bit < 0 || (filled >> bit) & 1) {
+                goto general;  // unknown, given by position, or repeated
+            }
+            filled |= (uint64_t)1 << bit;
+            buf[first + bit] = args[nargs + j];
+        }
+        for (int slot = first; slot < maxargs; slot++) {
+            if (!((filled >> (slot - first)) & 1)) {
+                if (slot < minpos || (maxpos <= slot && slot < reqlimit)) {
+                    goto general;  // missing required argument
+                }
+                buf[slot] = NULL;
+            }
+        }
+        for (Py_ssize_t i = 0; i < nargs; i++) {
+            buf[i] = args[i];
+        }
+        return buf;
+    }
+general:
+    return unpack_keywords_general(args, nargs, kwargs, kwnames, parser,
+                                   minpos, maxpos, minkw, varpos, buf);
 }
 
 static const char *
