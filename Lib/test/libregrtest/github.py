@@ -1,9 +1,12 @@
 import html
+lazy import json
 import os
 import pathlib
 import re
+import sys
+lazy import urllib.request
 from _colorize import decolor  # type: ignore[import-not-found]
-from typing import NamedTuple, TextIO
+from typing import Any, NamedTuple, TextIO
 
 from .findtests import findtestdir
 from .reporter import Reporter
@@ -154,3 +157,106 @@ class GitHubActionsReporter(Reporter):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a",
                   encoding="utf-8") as fp:
             fp.write(failure_summary(failed, state))
+
+
+class GitHubChecksReporter(Reporter):
+    """Report the run as a GitHub check run with failures as annotations.
+
+    For CI outside GitHub Actions, such as buildbots: failures show on the
+    commit, its pull request and the lines of code that failed.
+    Set GITHUB_CHECK_NAME (the check's name), GITHUB_REPOSITORY (owner/repo),
+    GITHUB_SHA (the commit tested) and GITHUB_TOKEN (a GitHub App token
+    that can write checks). Optional: GITHUB_CHECK_DETAILS_URL (the build
+    log) and GITHUB_API_URL.
+    """
+
+    # GitHub's limits: annotations per request and characters per field
+    MAX_ANNOTATIONS = 50
+    MAX_TEXT = 65535
+
+    @staticmethod
+    def enabled() -> bool:
+        return bool(os.environ.get("GITHUB_CHECK_NAME"))
+
+    def run_started(self, runtests: RunTests) -> None:
+        self.runtests = runtests
+
+    @staticmethod
+    def conclusion(state: str) -> str:
+        state = decolor(state)
+        if state == "SUCCESS":
+            return "success"
+        if state == "NO TESTS RAN":
+            return "neutral"
+        if state == "INTERRUPTED":
+            return "cancelled"
+        return "failure"
+
+    def check_runs(self, results: TestResults,
+                   state: str) -> list[dict[str, Any]]:
+        """Return the check run, then updates that add more annotations."""
+        failed = failed_results(results, self.runtests.fail_env_changed)
+        annotations = [
+            {"path": annotation.filename,
+             "start_line": int(annotation.line or 1),
+             "end_line": int(annotation.line or 1),
+             "annotation_level": "failure",
+             "title": annotation.title[:255],
+             "message": annotation.message[:self.MAX_TEXT]}
+            for result in failed
+            for annotation in Annotation.for_result(result,
+                                                    self.runtests.test_dir)
+            # GitHub can only show files of the repository
+            if annotation.filename
+            and not pathlib.PurePath(annotation.filename).is_absolute()]
+        title = decolor(state)
+        summary = f"## {title}"
+        if failed:
+            title += f": {count(len(failed), 'test file')} failed"
+            summary = failure_summary(failed, state)
+        if len(summary) > self.MAX_TEXT:
+            cut = "\n\n(truncated)\n"
+            summary = summary[:self.MAX_TEXT - len(cut)] + cut
+        output = {"title": title, "summary": summary}
+        check_run = {
+            "name": os.environ["GITHUB_CHECK_NAME"],
+            "head_sha": os.environ["GITHUB_SHA"],
+            "status": "completed",
+            "conclusion": self.conclusion(state),
+            "output": output,
+        }
+        if details_url := os.environ.get("GITHUB_CHECK_DETAILS_URL"):
+            check_run["details_url"] = details_url
+        batches = [annotations[i:i + self.MAX_ANNOTATIONS]
+                   for i in range(0, len(annotations), self.MAX_ANNOTATIONS)]
+        if batches:
+            output["annotations"] = batches[0]
+        return [check_run] + [{"output": output | {"annotations": batch}}
+                              for batch in batches[1:]]
+
+    def request(self, method: str, path: str,
+                data: dict[str, Any]) -> dict[str, Any]:
+        api_url = os.environ.get("GITHUB_API_URL", "https://api.github.com")
+        request = urllib.request.Request(
+            f"{api_url}/repos/{os.environ['GITHUB_REPOSITORY']}/{path}",
+            data=json.dumps(data).encode(), method=method,
+            headers={"Accept": "application/vnd.github+json",
+                     "Authorization": f"Bearer {os.environ['GITHUB_TOKEN']}",
+                     "Content-Type": "application/json",
+                     "X-GitHub-Api-Version": "2022-11-28"})
+        with urllib.request.urlopen(request, timeout=60) as response:
+            return json.load(response)
+
+    def summary(self, results: TestResults, state: str) -> None:
+        check_run, *updates = self.check_runs(results, state)
+        try:
+            created = self.request("POST", "check-runs", check_run)
+            # The first request takes 50 annotations, each update 50 more
+            for update in updates:
+                self.request("PATCH", f"check-runs/{created['id']}", update)
+        except (OSError, KeyError, ValueError) as exc:
+            # The tests ran: a failed report doesn't change their result
+            print(f"Warning: failed to create the GitHub check run "
+                  f"{check_run['name']!r}: {exc}", file=sys.stderr, flush=True)
+            return
+        print(f"GitHub check run: {created.get('html_url')}", flush=True)

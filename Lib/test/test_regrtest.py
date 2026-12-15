@@ -9,6 +9,7 @@ import contextlib
 import dataclasses
 import glob
 import io
+import json
 import locale
 import os.path
 import platform
@@ -38,7 +39,8 @@ from test.libregrtest import main
 from test.libregrtest import setup
 from test.libregrtest import utils
 from test.libregrtest.filter import get_match_tests, match_test
-from test.libregrtest.github import GitHubActionsReporter
+from test.libregrtest.github import (GitHubActionsReporter,
+                                     GitHubChecksReporter)
 from test.libregrtest.reporter import MultiReporter, Reporter
 from test.libregrtest.result import State, TestResult, TestStats
 from test.libregrtest.results import TestResults
@@ -3083,6 +3085,123 @@ class GitHubActionsReporterTestCase(unittest.TestCase):
             - dangling thread
 
         """))
+
+
+class GitHubChecksReporterTestCase(unittest.TestCase):
+    def setUp(self):
+        self.reporter = GitHubChecksReporter()
+        self.reporter.run_started(types.SimpleNamespace(
+            final_run=True, fail_env_changed=True, test_dir=None))
+        env = self.enterContext(os_helper.EnvironmentVarGuard())
+        env['GITHUB_CHECK_NAME'] = 'FreeBSD'
+        env['GITHUB_SHA'] = 'abc123'
+        env['GITHUB_REPOSITORY'] = 'python/cpython'
+        env['GITHUB_TOKEN'] = 'token'
+        env['GITHUB_API_URL'] = 'https://api.test'
+        env.unset('GITHUB_CHECK_DETAILS_URL')
+        self.env = env
+
+    def failed_results(self, ncases):
+        stdlib_dir = os.path.dirname(os.__file__)
+        failures = [(f'test_{i} (T)',
+                     f'Traceback (most recent call last):\n'
+                     f'  File "{stdlib_dir}/test/test_x.py", line {i + 1}, '
+                     f'in test_{i}\n'
+                     f'AssertionError: {i}\n')
+                    for i in range(ncases)]
+        results = TestResults()
+        results.rerun_results = [
+            TestResult('test_x', state=State.FAILED, failures=failures)]
+        return results
+
+    def test_success(self):
+        self.env['GITHUB_CHECK_DETAILS_URL'] = 'https://build.test/1'
+        self.assertEqual(self.reporter.check_runs(TestResults(), 'SUCCESS'), [{
+            'name': 'FreeBSD',
+            'head_sha': 'abc123',
+            'status': 'completed',
+            'conclusion': 'success',
+            'output': {'title': 'SUCCESS', 'summary': '## SUCCESS'},
+            'details_url': 'https://build.test/1',
+        }])
+
+    def test_conclusion(self):
+        for state, conclusion in (
+            ('SUCCESS', 'success'),
+            ('NO TESTS RAN', 'neutral'),
+            ('INTERRUPTED', 'cancelled'),
+            ('FAILURE', 'failure'),
+            ('ENV CHANGED', 'failure'),
+            ('FAILURE, INTERRUPTED', 'failure'),
+        ):
+            with self.subTest(state=state):
+                self.assertEqual(GitHubChecksReporter.conclusion(state),
+                                 conclusion)
+
+    def test_annotations(self):
+        results = self.failed_results(1)
+        results.rerun_results.append(
+            TestResult('test_y', state=State.ENV_CHANGED,
+                       env_changed_reasons=['dangling thread']))
+        check_run, = self.reporter.check_runs(results, 'FAILURE')
+        output = check_run['output']
+        self.assertEqual(check_run['conclusion'], 'failure')
+        self.assertEqual(output['title'], 'FAILURE: 2 test files failed')
+        self.assertIn('### test_x failed', output['summary'])
+        # test_y's file doesn't exist, so it is only in the summary
+        self.assertIn('- dangling thread', output['summary'])
+        self.assertEqual(output['annotations'], [{
+            'path': 'Lib/test/test_x.py',
+            'start_line': 1,
+            'end_line': 1,
+            'annotation_level': 'failure',
+            'title': 'test_0 (T)',
+            'message': 'AssertionError: 0',
+        }])
+
+    def test_many_annotations(self):
+        check_run, update1, update2 = self.reporter.check_runs(
+            self.failed_results(120), 'FAILURE')
+        batches = [check_run['output']['annotations'],
+                   update1['output']['annotations'],
+                   update2['output']['annotations']]
+        self.assertEqual([len(batch) for batch in batches], [50, 50, 20])
+        self.assertEqual(
+            [a['start_line'] for batch in batches for a in batch],
+            list(range(1, 121)))
+        self.assertEqual(update1['output']['title'],
+                         check_run['output']['title'])
+
+    def test_summary(self):
+        requests = []
+        def urlopen(request, timeout):
+            requests.append((request.get_method(), request.full_url,
+                             request.get_header('Authorization'),
+                             json.loads(request.data)))
+            return io.BytesIO(b'{"id": 7, "html_url": "https://check.test"}')
+        with (unittest.mock.patch('urllib.request.urlopen', urlopen),
+              support.captured_stdout() as stdout):
+            self.reporter.summary(self.failed_results(60), 'FAILURE')
+        self.assertEqual(
+            [request[:3] for request in requests],
+            [('POST', 'https://api.test/repos/python/cpython/check-runs',
+              'Bearer token'),
+             ('PATCH', 'https://api.test/repos/python/cpython/check-runs/7',
+              'Bearer token')])
+        self.assertEqual(requests[0][3]['name'], 'FreeBSD')
+        self.assertEqual(len(requests[1][3]['output']['annotations']), 10)
+        self.assertEqual(stdout.getvalue(),
+                         'GitHub check run: https://check.test\n')
+
+    def test_summary_error(self):
+        def urlopen(request, timeout):
+            raise OSError('no network')
+        with (unittest.mock.patch('urllib.request.urlopen', urlopen),
+              support.captured_stderr() as stderr):
+            self.reporter.summary(TestResults(), 'SUCCESS')
+        self.assertEqual(stderr.getvalue(),
+                         "Warning: failed to create the GitHub check run "
+                         "'FreeBSD': no network\n")
 
 
 class TestColorized(unittest.TestCase):

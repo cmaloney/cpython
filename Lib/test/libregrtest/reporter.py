@@ -2,7 +2,7 @@ import unittest
 from types import TracebackType
 from typing import Any, Callable, TextIO
 
-lazy from .github import GitHubActionsReporter
+lazy from .github import GitHubActionsReporter, GitHubChecksReporter
 lazy from .junit import JUnitReporter
 from .result import TestResult
 from .results import TestResults
@@ -102,4 +102,6 @@ def get_reporter(*reporters: Reporter,
     reporters = (*reporters, JUnitReporter(junit_filename))
     if GitHubActionsReporter.enabled():
         reporters = (*reporters, GitHubActionsReporter())
+    if GitHubChecksReporter.enabled():
+        reporters = (*reporters, GitHubChecksReporter())
     return MultiReporter(list(reporters))
