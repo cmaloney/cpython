@@ -145,11 +145,7 @@ extern wchar_t* _Py_wrealpath(
     size_t resolved_path_len);
 #endif
 
-extern wchar_t* _Py_wgetcwd(
-    wchar_t *buf,
-    /* Number of characters of 'buf' buffer
-       including the trailing NUL character */
-    size_t buflen);
+extern int _Py_wgetcwd(wchar_t **cwd_p);
 
 extern int _Py_get_inheritable(int fd);
 

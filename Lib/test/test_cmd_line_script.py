@@ -474,6 +474,28 @@ class CmdLineTest(unittest.TestCase):
                                       script_name, script_name, script_dir, '',
                                       importlib.machinery.SourceFileLoader)
 
+    @unittest.skipUnless(sys.platform == 'win32', 'Windows-specific')
+    def test_dash_m_long_cwd(self):
+        # gh-162441: with "-m", sys.path[0] is the current directory, even
+        # when it is longer than MAX_PATH.  This needs long path support
+        # to be enabled in Windows.
+        with os_helper.temp_dir() as script_dir:
+            path = os.path.realpath(script_dir)
+            try:
+                while len(path) <= 300:
+                    path = os.path.join(path, 'd' * 100)
+                    os.mkdir(path)
+            except OSError as exc:
+                self.skipTest(f"cannot create a long path: {exc}")
+            script_name = _make_test_script(path, 'other')
+            with os_helper.change_cwd(path):
+                rc, out, err = assert_python_ok('-m', 'other', *example_args,
+                                                __isolated=False)
+            self._check_output(script_name, rc, out,
+                               script_name, script_name, path, '',
+                               importlib.machinery.SourceFileLoader,
+                               expected_cwd=path)
+
     def test_issue20884(self):
         # On Windows, script with encoding cookie and LF line ending
         # will be failed.

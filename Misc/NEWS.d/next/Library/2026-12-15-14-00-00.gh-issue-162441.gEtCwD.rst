@@ -1,0 +1,6 @@
+On POSIX, :func:`os.getcwd` and :func:`os.getcwdb` now raise :exc:`OSError`
+with :data:`~errno.ERANGE` instead of growing their buffer until memory runs
+out when the C ``getcwd()`` keeps failing with ``ERANGE`` (as on illumos for
+a working directory longer than ``PATH_MAX``). The buffer now doubles, rather
+than growing by 1 KiB, which also makes them much faster for very deep
+working directories on macOS.

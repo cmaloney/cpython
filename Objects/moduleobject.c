@@ -1291,15 +1291,14 @@ _PyModule_IsPossiblyShadowing(PyObject *origin)
 
     if (sys_path_0[0] == L'\0') {
         // if sys.path[0] == "", treat it as if it were the current directory
-        sys_path_0_buf = PyMem_Malloc(MAXPATHLEN * sizeof(wchar_t));
+        if (_Py_wgetcwd(&sys_path_0_buf) < 0) {
+            // If we failed to getcwd, don't raise an exception and instead
+            // let the caller proceed assuming no shadowing
+            goto done;
+        }
         if (sys_path_0_buf == NULL) {
             PyErr_NoMemory();
             result = -1;
-            goto done;
-        }
-        if (!_Py_wgetcwd(sys_path_0_buf, MAXPATHLEN)) {
-            // If we failed to getcwd, don't raise an exception and instead
-            // let the caller proceed assuming no shadowing
             goto done;
         }
         sys_path_0 = sys_path_0_buf;
@@ -1309,7 +1308,7 @@ _PyModule_IsPossiblyShadowing(PyObject *origin)
 
 done:
     PyMem_Free(root);
-    PyMem_Free(sys_path_0_buf);
+    PyMem_RawFree(sys_path_0_buf);
     return result;
 }
 

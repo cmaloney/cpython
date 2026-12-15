@@ -366,6 +366,7 @@ _PyPathConfig_ComputeSysPath0(const PyWideStringList *argv, PyObject **path0_p)
 
     wchar_t *path0 = argv0;
     Py_ssize_t n = 0;
+    wchar_t *cwd = NULL;
 
 #ifdef HAVE_REALPATH
     wchar_t fullpath[MAXPATHLEN];
@@ -375,10 +376,14 @@ _PyPathConfig_ComputeSysPath0(const PyWideStringList *argv, PyObject **path0_p)
 
     if (have_module_arg) {
 #if defined(HAVE_REALPATH) || defined(MS_WINDOWS)
-        if (!_Py_wgetcwd(fullpath, Py_ARRAY_LENGTH(fullpath))) {
+        if (_Py_wgetcwd(&cwd) < 0) {
             return 0;
         }
-        path0 = fullpath;
+        if (cwd == NULL) {
+            PyErr_NoMemory();
+            return -1;
+        }
+        path0 = cwd;
 #else
         path0 = L".";
 #endif
@@ -470,6 +475,7 @@ _PyPathConfig_ComputeSysPath0(const PyWideStringList *argv, PyObject **path0_p)
 #endif /* All others */
 
     PyObject *path0_obj = PyUnicode_FromWideChar(path0, n);
+    PyMem_RawFree(cwd);
     if (path0_obj == NULL) {
         return -1;
     }

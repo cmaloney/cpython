@@ -17,7 +17,7 @@
 #include "pycore_abstract.h"      // _PyNumber_Index()
 #include "pycore_call.h"          // _PyObject_CallNoArgs()
 #include "pycore_ceval.h"         // _PyEval_ReInitThreads()
-#include "pycore_fileutils.h"     // _Py_closerange()
+#include "pycore_fileutils.h"     // _Py_closerange(), _Py_wgetcwd()
 #include "pycore_import.h"        // _PyImport_AcquireLock()
 #include "pycore_initconfig.h"    // _PyStatus_EXCEPTION()
 #include "pycore_jit_unwind.h"    // _Py_jit_debug_mutex
@@ -2014,35 +2014,28 @@ posix_fildes_fd(int fd, int (*func)(int))
 static BOOL __stdcall
 win32_wchdir(LPCWSTR path)
 {
-    wchar_t path_buf[MAX_PATH], *new_path = path_buf;
+    wchar_t *new_path;
     int result;
     wchar_t env[4] = L"=x:";
 
     if(!SetCurrentDirectoryW(path))
         return FALSE;
-    result = GetCurrentDirectoryW(Py_ARRAY_LENGTH(path_buf), new_path);
-    if (!result)
+    if (_Py_wgetcwd(&new_path) < 0)
         return FALSE;
-    if (result > Py_ARRAY_LENGTH(path_buf)) {
-        new_path = PyMem_RawMalloc(result * sizeof(wchar_t));
-        if (!new_path) {
-            SetLastError(ERROR_OUTOFMEMORY);
-            return FALSE;
-        }
-        result = GetCurrentDirectoryW(result, new_path);
-        if (!result) {
-            PyMem_RawFree(new_path);
-            return FALSE;
-        }
+    if (new_path == NULL) {
+        SetLastError(ERROR_OUTOFMEMORY);
+        return FALSE;
     }
     int is_unc_like_path = (wcsncmp(new_path, L"\\\\", 2) == 0 ||
                             wcsncmp(new_path, L"//", 2) == 0);
+    result = TRUE;
     if (!is_unc_like_path) {
         env[1] = new_path[0];
         result = SetEnvironmentVariableW(env, new_path);
     }
-    if (new_path != path_buf)
-        PyMem_RawFree(new_path);
+    DWORD err = GetLastError();
+    PyMem_RawFree(new_path);
+    SetLastError(err);
     return result ? TRUE : FALSE;
 }
 #endif
@@ -4708,46 +4701,74 @@ os_lchown_impl(PyObject *module, path_t *path, uid_t uid, gid_t gid)
 #endif /* HAVE_LCHOWN */
 
 
+#ifndef MS_WINDOWS
+/* Build the result of os.getcwd() or os.getcwdb() from the string that
+   getcwd() wrote to buf. */
+static PyObject *
+posix_getcwd_result(const char *buf, int use_bytes)
+{
+    Py_ssize_t len = strlen(buf);
+    PyObject *obj;
+    if (use_bytes) {
+        obj = PyBytes_FromStringAndSize(buf, len);
+    }
+    else {
+        obj = PyUnicode_DecodeFSDefaultAndSize(buf, len);
+    }
+#ifdef __linux__
+    if (buf[0] != '/') {
+        /*
+         * On Linux >= 2.6.36 with glibc < 2.27, getcwd() can return a
+         * relative pathname starting with '(unreachable)'. We detect this
+         * and fail with ENOENT, matching newer glibc behaviour.
+         */
+        errno = ENOENT;
+        path_object_error(obj);
+        Py_XDECREF(obj);
+        return NULL;
+    }
+#endif
+    assert(buf[0] == '/');
+    return obj;
+}
+#endif   /* !MS_WINDOWS */
+
+
 static PyObject *
 posix_getcwd(int use_bytes)
 {
 #ifdef MS_WINDOWS
+    /* Try a buffer on the stack first, so that a short working directory
+       needs no allocation. */
     wchar_t wbuf[MAXPATHLEN];
-    wchar_t *wbuf2 = wbuf;
+    wchar_t *cwd = wbuf;
     DWORD len;
+    int res = 0;
 
     Py_BEGIN_ALLOW_THREADS
     len = GetCurrentDirectoryW(Py_ARRAY_LENGTH(wbuf), wbuf);
-    /* If the buffer is large enough, len does not include the
-       terminating \0. If the buffer is too small, len includes
-       the space needed for the terminator. */
+    /* If the buffer is too small, len is the size needed, including the
+       terminating NUL.  _Py_wgetcwd() retries until its buffer is large
+       enough, in case another thread changes the current directory. */
     if (len >= Py_ARRAY_LENGTH(wbuf)) {
-        if ((Py_ssize_t)len <= PY_SSIZE_T_MAX / sizeof(wchar_t)) {
-            wbuf2 = PyMem_RawMalloc(len * sizeof(wchar_t));
-        }
-        else {
-            wbuf2 = NULL;
-        }
-        if (wbuf2) {
-            len = GetCurrentDirectoryW(len, wbuf2);
-        }
+        res = _Py_wgetcwd(&cwd);
     }
     Py_END_ALLOW_THREADS
 
-    if (!wbuf2) {
-        PyErr_NoMemory();
-        return NULL;
+    if (len == 0 || res < 0) {
+        return PyErr_SetFromWindowsErr(0);
     }
-    if (!len) {
-        PyErr_SetFromWindowsErr(0);
-        if (wbuf2 != wbuf)
-            PyMem_RawFree(wbuf2);
-        return NULL;
+    if (cwd == NULL) {
+        return PyErr_NoMemory();
     }
 
-    PyObject *resobj = PyUnicode_FromWideChar(wbuf2, len);
-    if (wbuf2 != wbuf) {
-        PyMem_RawFree(wbuf2);
+    PyObject *resobj;
+    if (cwd == wbuf) {
+        resobj = PyUnicode_FromWideChar(wbuf, len);
+    }
+    else {
+        resobj = PyUnicode_FromWideChar(cwd, -1);
+        PyMem_RawFree(cwd);
     }
 
     if (use_bytes) {
@@ -4759,65 +4780,51 @@ posix_getcwd(int use_bytes)
 
     return resobj;
 #else
-    const size_t chunk = 1024;
-
-    char *buf = NULL;
-    char *cwd = NULL;
-    size_t buflen = 0;
+    /* Try a buffer on the stack first: it is large enough for nearly every
+       working directory, and needs no allocation. */
+    char stackbuf[MAXPATHLEN];
+    char *cwd;
 
     Py_BEGIN_ALLOW_THREADS
-    do {
-        char *newbuf;
-        if (buflen <= PY_SSIZE_T_MAX - chunk) {
-            buflen += chunk;
-            newbuf = PyMem_RawRealloc(buf, buflen);
-        }
-        else {
-            newbuf = NULL;
-        }
+    cwd = getcwd(stackbuf, sizeof(stackbuf));
+    Py_END_ALLOW_THREADS
+    if (cwd != NULL) {
+        return posix_getcwd_result(stackbuf, use_bytes);
+    }
+    if (errno != ERANGE) {
+        return posix_error();
+    }
+
+    /* Some getcwd() implementations keep failing with ERANGE whatever the
+       size of the buffer (illumos, for a working directory longer than
+       PATH_MAX).  Stop growing the buffer at this size and raise the ERANGE
+       error rather than growing it until memory runs out.  Double the size
+       each time: on some platforms (macOS), getcwd() walks up the whole
+       directory tree before it fails with ERANGE. */
+    const size_t max_size = 1024 * 1024;
+    size_t size = sizeof(stackbuf);
+    char *buf = NULL;
+    while (cwd == NULL && errno == ERANGE && size < max_size) {
+        size = Py_MIN(size * 2, max_size);
+        char *newbuf = PyMem_RawRealloc(buf, size);
         if (newbuf == NULL) {
             PyMem_RawFree(buf);
-            buf = NULL;
-            break;
+            return PyErr_NoMemory();
         }
         buf = newbuf;
-
-        cwd = getcwd(buf, buflen);
-    } while (cwd == NULL && errno == ERANGE);
-    Py_END_ALLOW_THREADS
-
-    if (buf == NULL) {
-        return PyErr_NoMemory();
-    }
-    if (cwd == NULL) {
-        posix_error();
-        PyMem_RawFree(buf);
-        return NULL;
+        Py_BEGIN_ALLOW_THREADS
+        cwd = getcwd(buf, size);
+        Py_END_ALLOW_THREADS
     }
 
     PyObject *obj;
-    if (use_bytes) {
-        obj = PyBytes_FromStringAndSize(buf, strlen(buf));
+    if (cwd == NULL) {
+        obj = posix_error();
     }
     else {
-        obj = PyUnicode_DecodeFSDefault(buf);
+        obj = posix_getcwd_result(buf, use_bytes);
     }
-#ifdef __linux__
-    if (buf[0] != '/') {
-        /*
-         * On Linux >= 2.6.36 with glibc < 2.27, getcwd() can return a
-         * relative pathname starting with '(unreachable)'. We detect this
-         * and fail with ENOENT, matching newer glibc behaviour.
-         */
-        errno = ENOENT;
-        path_object_error(obj);
-        PyMem_RawFree(buf);
-        return NULL;
-    }
-#endif
-    assert(buf[0] == '/');
     PyMem_RawFree(buf);
-
     return obj;
 #endif   /* !MS_WINDOWS */
 }

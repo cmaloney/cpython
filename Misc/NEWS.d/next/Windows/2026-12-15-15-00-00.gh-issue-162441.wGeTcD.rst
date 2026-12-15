@@ -1,0 +1,4 @@
+Fix :func:`os.getcwd`, :func:`os.getcwdb` and :func:`os.chdir` reading
+past the end of a buffer if another thread changed the current directory
+to a longer path at the same time. ``python -m`` now adds the current
+directory to :data:`sys.path` when it is longer than ``MAX_PATH``.

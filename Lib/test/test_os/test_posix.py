@@ -1294,39 +1294,33 @@ class PosixTester(unittest.TestCase):
 
     @unittest.skipUnless(hasattr(posix, 'getcwd'), 'test needs posix.getcwd()')
     def test_getcwd_long_pathnames(self):
+        # gh-162441: getcwd() must not grow its buffer without bound.  Build
+        # the directory chain with relative mkdir() and chdir() so that no
+        # single path argument is longer than PATH_MAX, while the working
+        # directory gets longer than PATH_MAX on all common platforms.
         dirname = 'getcwd-test-directory-0123456789abcdef-01234567890abcdef'
-        curdir = os.getcwd()
         base_path = os.path.abspath(os_helper.TESTFN) + '.getcwd'
-
-        try:
-            os.mkdir(base_path)
-            os.chdir(base_path)
-        except:
-            #  Just returning nothing instead of the SkipTest exception, because
-            #  the test results in Error in that case.  Is that ok?
-            #  raise unittest.SkipTest("cannot create directory for testing")
-            return
-
-            def _create_and_do_getcwd(dirname, current_path_length = 0):
+        os.mkdir(base_path)
+        self.addCleanup(os_helper.rmtree, base_path)
+        with os_helper.change_cwd(base_path):
+            expected = os.getcwd()
+            while len(expected) < 5000:
                 try:
                     os.mkdir(dirname)
-                except:
-                    raise unittest.SkipTest("mkdir cannot create directory sufficiently deep for getcwd test")
-
-                os.chdir(dirname)
+                    os.chdir(dirname)
+                except OSError as exc:
+                    self.skipTest(f"cannot create a deep directory: {exc}")
+                expected = os.path.join(expected, dirname)
                 try:
-                    os.getcwd()
-                    if current_path_length < 1027:
-                        _create_and_do_getcwd(dirname, current_path_length + len(dirname) + 1)
-                finally:
-                    os.chdir('..')
-                    os.rmdir(dirname)
-
-            _create_and_do_getcwd(dirname)
-
-        finally:
-            os.chdir(curdir)
-            os_helper.rmtree(base_path)
+                    cwd = os.getcwd()
+                    cwdb = os.getcwdb()
+                except OSError as exc:
+                    # Some getcwd() implementations refuse a working
+                    # directory longer than PATH_MAX.
+                    self.assertIn(exc.errno, (errno.ENAMETOOLONG, errno.ERANGE))
+                    break
+                self.assertEqual(cwd, expected)
+                self.assertEqual(cwdb, os.fsencode(expected))
 
     @unittest.skipUnless(hasattr(posix, 'getgrouplist'), "test needs posix.getgrouplist()")
     @unittest.skipUnless(hasattr(pwd, 'getpwuid'), "test needs pwd.getpwuid()")

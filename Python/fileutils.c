@@ -2340,14 +2340,9 @@ int
 _Py_abspath(const wchar_t *path, wchar_t **abspath_p)
 {
     if (path[0] == '\0' || !wcscmp(path, L".")) {
-        wchar_t cwd[MAXPATHLEN + 1];
-        cwd[Py_ARRAY_LENGTH(cwd) - 1] = 0;
-        if (!_Py_wgetcwd(cwd, Py_ARRAY_LENGTH(cwd) - 1)) {
-            /* unable to get the current directory */
-            return -1;
-        }
-        *abspath_p = _PyMem_RawWcsdup(cwd);
-        return 0;
+        /* On memory allocation failure, _Py_wgetcwd() sets *abspath_p
+           to NULL and returns 0 */
+        return _Py_wgetcwd(abspath_p);
     }
 
     if (_Py_isabs(path)) {
@@ -2358,11 +2353,14 @@ _Py_abspath(const wchar_t *path, wchar_t **abspath_p)
 #ifdef MS_WINDOWS
     return _PyOS_getfullpathname(path, abspath_p);
 #else
-    wchar_t cwd[MAXPATHLEN + 1];
-    cwd[Py_ARRAY_LENGTH(cwd) - 1] = 0;
-    if (!_Py_wgetcwd(cwd, Py_ARRAY_LENGTH(cwd) - 1)) {
+    wchar_t *cwd;
+    if (_Py_wgetcwd(&cwd) < 0) {
         /* unable to get the current directory */
         return -1;
+    }
+    if (cwd == NULL) {
+        *abspath_p = NULL;
+        return 0;
     }
 
     size_t cwd_len = wcslen(cwd);
@@ -2375,12 +2373,14 @@ _Py_abspath(const wchar_t *path, wchar_t **abspath_p)
         *abspath_p = NULL;
     }
     if (*abspath_p == NULL) {
+        PyMem_RawFree(cwd);
         return 0;
     }
 
     wchar_t *abspath = *abspath_p;
     memcpy(abspath, cwd, cwd_len * sizeof(wchar_t));
     abspath += cwd_len;
+    PyMem_RawFree(cwd);
 
     *abspath = (wchar_t)SEP;
     abspath++;
@@ -2775,35 +2775,86 @@ _Py_normpath(wchar_t *path, Py_ssize_t size)
 }
 
 
-/* Get the current directory. buflen is the buffer size in wide characters
-   including the null character. Decode the path from the locale encoding.
+/* Get the current directory. On Windows, whatever its length. On POSIX,
+   fail if it is longer than MAXPATHLEN, and decode it from the locale
+   encoding.
 
-   Return NULL on getcwd() error, on decoding error, or if 'buf' is
-   too short. */
-wchar_t*
-_Py_wgetcwd(wchar_t *buf, size_t buflen)
+   On success, set *cwd_p to a string allocated by PyMem_RawMalloc() and
+   return 0. The caller must free it with PyMem_RawFree().
+   On memory allocation failure, set *cwd_p to NULL and return 0.
+   On error, set *cwd_p to NULL and return -1, with errno set (POSIX) or
+   GetLastError() set (Windows).
+
+   The GIL does not need to be held. */
+int
+_Py_wgetcwd(wchar_t **cwd_p)
 {
+    *cwd_p = NULL;
 #ifdef MS_WINDOWS
-    int ibuflen = (int)Py_MIN(buflen, INT_MAX);
-    return _wgetcwd(buf, ibuflen);
-#else
-    char fname[MAXPATHLEN];
-    wchar_t *wname;
-    size_t len;
-
-    if (getcwd(fname, Py_ARRAY_LENGTH(fname)) == NULL)
-        return NULL;
-    wname = Py_DecodeLocale(fname, &len);
-    if (wname == NULL)
-        return NULL;
-    /* wname must have space to store the trailing NUL character */
-    if (buflen <= len) {
-        PyMem_RawFree(wname);
-        return NULL;
+    /* Try a buffer on the stack first, so that a short working directory
+       needs an allocation of only its own size. */
+    wchar_t stackbuf[MAXPATHLEN];
+    DWORD len = GetCurrentDirectoryW(Py_ARRAY_LENGTH(stackbuf), stackbuf);
+    if (len == 0) {
+        return -1;
     }
-    wcsncpy(buf, wname, buflen);
-    PyMem_RawFree(wname);
-    return buf;
+    if (len < Py_ARRAY_LENGTH(stackbuf)) {
+        /* Success: len does not include the terminating NUL */
+        wchar_t *cwd = PyMem_RawMalloc((len + 1) * sizeof(wchar_t));
+        if (cwd != NULL) {
+            memcpy(cwd, stackbuf, (len + 1) * sizeof(wchar_t));
+        }
+        *cwd_p = cwd;
+        return 0;
+    }
+
+    /* The buffer is too small: len is the size needed, including the
+       terminating NUL.  Retry until the buffer is large enough, since
+       another thread can change the current directory between two calls. */
+    DWORD size = len;
+    wchar_t *buf = NULL;
+    while (1) {
+        wchar_t *newbuf = PyMem_RawRealloc(buf, size * sizeof(wchar_t));
+        if (newbuf == NULL) {
+            PyMem_RawFree(buf);
+            return 0;
+        }
+        buf = newbuf;
+        len = GetCurrentDirectoryW(size, buf);
+        if (len == 0) {
+            DWORD err = GetLastError();
+            PyMem_RawFree(buf);
+            SetLastError(err);
+            return -1;
+        }
+        if (len < size) {
+            break;
+        }
+        size = len;
+    }
+    *cwd_p = buf;
+    return 0;
+#else
+    /* Don't grow the buffer past MAXPATHLEN: an absolute path longer than
+       that cannot be passed to most system calls, so callers are better
+       off without one (for example, they keep a relative path). */
+    char buf[MAXPATHLEN];
+    if (getcwd(buf, Py_ARRAY_LENGTH(buf)) == NULL) {
+        return -1;
+    }
+
+    size_t len;
+    wchar_t *wname = Py_DecodeLocale(buf, &len);
+    if (wname == NULL) {
+        if (len == (size_t)-1) {
+            /* memory allocation failure */
+            return 0;
+        }
+        errno = EILSEQ;
+        return -1;
+    }
+    *cwd_p = wname;
+    return 0;
 #endif
 }
 
