@@ -1,0 +1,5 @@
+:class:`asyncio.ProactorEventLoop` socket transports no longer hold a read
+buffer while idle and read up to 256 KiB at a time. Fix data passed to
+:meth:`asyncio.Protocol.data_received` as :class:`bytearray` after
+:meth:`~asyncio.ReadTransport.resume_reading`, or after
+:meth:`~asyncio.BaseTransport.close`.
