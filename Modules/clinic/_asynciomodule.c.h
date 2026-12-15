@@ -31,9 +31,11 @@ _asyncio_Future___init___impl(FutureObj *self, PyObject *loop);
 
 static int
 _asyncio_Future___init___helper(PyObject *self, PyObject *const *args,
-    Py_ssize_t nargs, Py_ssize_t nkw, PyObject *kwargs, PyObject *kwnames)
+    size_t nargsf, PyObject *kwnames, PyObject *kwargs,
+    PyObject *argstuple)
 {
     int return_value = -1;
+    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
     #if defined(Py_BUILD_CORE) && !defined(Py_BUILD_CORE_MODULE)
 
     #define NUM_KEYWORDS 1
@@ -62,7 +64,7 @@ _asyncio_Future___init___helper(PyObject *self, PyObject *const *args,
     };
     #undef KWTUPLE
     PyObject *argsbuf[1];
-    Py_ssize_t noptargs = nargs + nkw - 0;
+    Py_ssize_t noptargs = nargs + (kwargs ? PyDict_GET_SIZE(kwargs) : 0) + (kwnames ? PyTuple_GET_SIZE(kwnames) : 0) - 0;
     PyObject *loop = Py_None;
 
     args = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
@@ -85,16 +87,13 @@ static int
 _asyncio_Future___init__(PyObject *self, PyObject *args, PyObject *kwargs)
 {
     return _asyncio_Future___init___helper(self, _PyTuple_CAST(args)->ob_item,
-        PyTuple_GET_SIZE(args),
-        kwargs ? PyDict_GET_SIZE(kwargs) : 0,
-        kwargs, NULL);
+        PyTuple_GET_SIZE(args), NULL, kwargs, args);
 }
 
 static PyObject *
 _asyncio_Future_vectorcall(PyObject *type, PyObject *const *args,
     size_t nargsf, PyObject *kwnames)
 {
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
     PyObject *self;
     int _result;
 
@@ -107,9 +106,8 @@ _asyncio_Future_vectorcall(PyObject *type, PyObject *const *args,
     if (self == NULL) {
         return NULL;
     }
-    _result = _asyncio_Future___init___helper(self, args, nargs,
-        kwnames ? PyTuple_GET_SIZE(kwnames) : 0,
-        NULL, kwnames);
+    _result = _asyncio_Future___init___helper(self, args, nargsf,
+        kwnames, NULL, NULL);
     if (_result != 0) {
         Py_DECREF(self);
         return NULL;
@@ -791,9 +789,11 @@ _asyncio_Task___init___impl(TaskObj *self, PyObject *coro, PyObject *loop,
 
 static int
 _asyncio_Task___init___helper(PyObject *self, PyObject *const *args,
-    Py_ssize_t nargs, Py_ssize_t nkw, PyObject *kwargs, PyObject *kwnames)
+    size_t nargsf, PyObject *kwnames, PyObject *kwargs,
+    PyObject *argstuple)
 {
     int return_value = -1;
+    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
     #if defined(Py_BUILD_CORE) && !defined(Py_BUILD_CORE_MODULE)
 
     #define NUM_KEYWORDS 5
@@ -822,7 +822,7 @@ _asyncio_Task___init___helper(PyObject *self, PyObject *const *args,
     };
     #undef KWTUPLE
     PyObject *argsbuf[5];
-    Py_ssize_t noptargs = nargs + nkw - 1;
+    Py_ssize_t noptargs = nargs + (kwargs ? PyDict_GET_SIZE(kwargs) : 0) + (kwnames ? PyTuple_GET_SIZE(kwnames) : 0) - 1;
     PyObject *coro;
     PyObject *loop = Py_None;
     PyObject *name = Py_None;
@@ -871,16 +871,13 @@ static int
 _asyncio_Task___init__(PyObject *self, PyObject *args, PyObject *kwargs)
 {
     return _asyncio_Task___init___helper(self, _PyTuple_CAST(args)->ob_item,
-        PyTuple_GET_SIZE(args),
-        kwargs ? PyDict_GET_SIZE(kwargs) : 0,
-        kwargs, NULL);
+        PyTuple_GET_SIZE(args), NULL, kwargs, args);
 }
 
 static PyObject *
 _asyncio_Task_vectorcall(PyObject *type, PyObject *const *args,
     size_t nargsf, PyObject *kwnames)
 {
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
     PyObject *self;
     int _result;
 
@@ -893,9 +890,8 @@ _asyncio_Task_vectorcall(PyObject *type, PyObject *const *args,
     if (self == NULL) {
         return NULL;
     }
-    _result = _asyncio_Task___init___helper(self, args, nargs,
-        kwnames ? PyTuple_GET_SIZE(kwnames) : 0,
-        NULL, kwnames);
+    _result = _asyncio_Task___init___helper(self, args, nargsf,
+        kwnames, NULL, NULL);
     if (_result != 0) {
         Py_DECREF(self);
         return NULL;
@@ -2192,4 +2188,4 @@ _asyncio__clear_caches(PyObject *module, PyObject *Py_UNUSED(ignored))
 
 #define _ASYNCIO_TASK__FUT_WAITER_GETSETDEF {"_fut_waiter", (getter)_asyncio_Task__fut_waiter_get, (setter)NULL, NULL},
 
-/*[clinic end generated code: output=f6e8dab4ebdd23d8 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=11b6d9d7c27a0f3b input=a9049054013a1b77]*/

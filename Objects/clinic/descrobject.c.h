@@ -19,9 +19,11 @@ mappingproxy_new_impl(PyTypeObject *type, PyObject *mapping);
 
 static PyObject *
 mappingproxy_new_helper(PyTypeObject *type, PyObject *const *args,
-    Py_ssize_t nargs, Py_ssize_t nkw, PyObject *kwargs, PyObject *kwnames)
+    size_t nargsf, PyObject *kwnames, PyObject *kwargs,
+    PyObject *argstuple)
 {
     PyObject *return_value = NULL;
+    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
     #if defined(Py_BUILD_CORE) && !defined(Py_BUILD_CORE_MODULE)
 
     #define NUM_KEYWORDS 1
@@ -68,32 +70,19 @@ static PyObject *
 mappingproxy_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
 {
     return mappingproxy_new_helper(type, _PyTuple_CAST(args)->ob_item,
-        PyTuple_GET_SIZE(args),
-        kwargs ? PyDict_GET_SIZE(kwargs) : 0,
-        kwargs, NULL);
+        PyTuple_GET_SIZE(args), NULL, kwargs, args);
 }
 
 static PyObject *
 mappingproxy_vectorcall(PyObject *type, PyObject *const *args,
     size_t nargsf, PyObject *kwnames)
 {
-    PyObject *return_value = NULL;
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
-    PyObject *mapping;
-
     assert(_PyType_CAST(type)->tp_new == mappingproxy_new);
     /* Make sure the type object is immutable: the generated
      * vectorcall doesn't deal e.g. with users reassigning __init__. */
     assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
-    if (kwnames != NULL || nargs < 1 || nargs > 1) {
-        return mappingproxy_new_helper(_PyType_CAST(type), args, nargs,
-            kwnames ? PyTuple_GET_SIZE(kwnames) : 0,
-            NULL, kwnames);
-    }
-    mapping = args[0];
-    return_value = mappingproxy_new_impl(_PyType_CAST(type), mapping);
-
-    return return_value;
+    return mappingproxy_new_helper(_PyType_CAST(type), args, nargsf,
+        kwnames, NULL, NULL);
 }
 
 PyDoc_STRVAR(property___set_name____doc__,
@@ -170,9 +159,11 @@ property_init_impl(propertyobject *self, PyObject *fget, PyObject *fset,
 
 static int
 property_init_helper(PyObject *self, PyObject *const *args,
-    Py_ssize_t nargs, Py_ssize_t nkw, PyObject *kwargs, PyObject *kwnames)
+    size_t nargsf, PyObject *kwnames, PyObject *kwargs,
+    PyObject *argstuple)
 {
     int return_value = -1;
+    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
     #if defined(Py_BUILD_CORE) && !defined(Py_BUILD_CORE_MODULE)
 
     #define NUM_KEYWORDS 4
@@ -201,7 +192,7 @@ property_init_helper(PyObject *self, PyObject *const *args,
     };
     #undef KWTUPLE
     PyObject *argsbuf[4];
-    Py_ssize_t noptargs = nargs + nkw - 0;
+    Py_ssize_t noptargs = nargs + (kwargs ? PyDict_GET_SIZE(kwargs) : 0) + (kwnames ? PyTuple_GET_SIZE(kwnames) : 0) - 0;
     PyObject *fget = NULL;
     PyObject *fset = NULL;
     PyObject *fdel = NULL;
@@ -245,73 +236,31 @@ static int
 property_init(PyObject *self, PyObject *args, PyObject *kwargs)
 {
     return property_init_helper(self, _PyTuple_CAST(args)->ob_item,
-        PyTuple_GET_SIZE(args),
-        kwargs ? PyDict_GET_SIZE(kwargs) : 0,
-        kwargs, NULL);
+        PyTuple_GET_SIZE(args), NULL, kwargs, args);
 }
 
 static PyObject *
 property_vectorcall(PyObject *type, PyObject *const *args,
     size_t nargsf, PyObject *kwnames)
 {
-    PyObject *return_value = NULL;
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
     PyObject *self;
     int _result;
-    PyObject *fget = NULL;
-    PyObject *fset = NULL;
-    PyObject *fdel = NULL;
-    PyObject *doc = NULL;
 
     assert(_PyType_CAST(type)->tp_init == property_init);
     /* Make sure the type object is immutable: the generated
      * vectorcall doesn't deal e.g. with users reassigning __init__. */
     assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
-    if (kwnames != NULL || nargs > 4) {
-        self = _PyType_CAST(type)->tp_new(_PyType_CAST(type),
-            (PyObject *)&_Py_SINGLETON(tuple_empty), NULL);
-        if (self == NULL) {
-            return NULL;
-        }
-        _result = property_init_helper(self, args, nargs,
-            kwnames ? PyTuple_GET_SIZE(kwnames) : 0,
-            NULL, kwnames);
-        if (_result != 0) {
-            Py_DECREF(self);
-            return NULL;
-        }
-        return self;
-    }
-    if (nargs < 1) {
-        goto skip_optional;
-    }
-    fget = args[0];
-    if (nargs < 2) {
-        goto skip_optional;
-    }
-    fset = args[1];
-    if (nargs < 3) {
-        goto skip_optional;
-    }
-    fdel = args[2];
-    if (nargs < 4) {
-        goto skip_optional;
-    }
-    doc = args[3];
-skip_optional:
     self = _PyType_CAST(type)->tp_new(_PyType_CAST(type),
         (PyObject *)&_Py_SINGLETON(tuple_empty), NULL);
     if (self == NULL) {
-        goto exit;
+        return NULL;
     }
-    _result = property_init_impl((propertyobject *)self, fget, fset, fdel, doc);
+    _result = property_init_helper(self, args, nargsf,
+        kwnames, NULL, NULL);
     if (_result != 0) {
         Py_DECREF(self);
-        goto exit;
+        return NULL;
     }
-    return_value = self;
-
-exit:
-    return return_value;
+    return self;
 }
-/*[clinic end generated code: output=b3a2cb18d06fe9c9 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=ab9779fa40ee8155 input=a9049054013a1b77]*/

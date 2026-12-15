@@ -373,9 +373,11 @@ ImportError_init_impl(PyImportErrorObject *self, PyObject *args,
 
 static int
 ImportError_init_helper(PyObject *self, PyObject *const *args,
-    Py_ssize_t nargs, Py_ssize_t nkw, PyObject *kwargs, PyObject *kwnames)
+    size_t nargsf, PyObject *kwnames, PyObject *kwargs,
+    PyObject *argstuple)
 {
     int return_value = -1;
+    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
     #if defined(Py_BUILD_CORE) && !defined(Py_BUILD_CORE_MODULE)
 
     #define NUM_KEYWORDS 3
@@ -405,7 +407,7 @@ ImportError_init_helper(PyObject *self, PyObject *const *args,
     #undef KWTUPLE
     PyObject *argsbuf[3];
     PyObject * const *fastargs;
-    Py_ssize_t noptargs = 0 + nkw - 0;
+    Py_ssize_t noptargs = 0 + (kwargs ? PyDict_GET_SIZE(kwargs) : 0) + (kwnames ? PyTuple_GET_SIZE(kwnames) : 0) - 0;
     PyObject *__clinic_args = NULL;
     PyObject *name = NULL;
     PyObject *path = NULL;
@@ -433,7 +435,8 @@ ImportError_init_helper(PyObject *self, PyObject *const *args,
     }
     name_from = fastargs[2];
 skip_optional_kwonly:
-    __clinic_args = PyTuple_FromArray(args, nargs);
+    __clinic_args = argstuple ? Py_NewRef(argstuple)
+        : PyTuple_FromArray(args, nargs);
     if (__clinic_args == NULL) {
         goto exit;
     }
@@ -450,16 +453,13 @@ static int
 ImportError_init(PyObject *self, PyObject *args, PyObject *kwargs)
 {
     return ImportError_init_helper(self, _PyTuple_CAST(args)->ob_item,
-        PyTuple_GET_SIZE(args),
-        kwargs ? PyDict_GET_SIZE(kwargs) : 0,
-        kwargs, NULL);
+        PyTuple_GET_SIZE(args), NULL, kwargs, args);
 }
 
 static PyObject *
 ImportError_vectorcall(PyObject *type, PyObject *const *args,
     size_t nargsf, PyObject *kwnames)
 {
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
     PyObject *self;
     int _result;
 
@@ -472,9 +472,8 @@ ImportError_vectorcall(PyObject *type, PyObject *const *args,
     if (self == NULL) {
         return NULL;
     }
-    _result = ImportError_init_helper(self, args, nargs,
-        kwnames ? PyTuple_GET_SIZE(kwnames) : 0,
-        NULL, kwnames);
+    _result = ImportError_init_helper(self, args, nargsf,
+        kwnames, NULL, NULL);
     if (_result != 0) {
         Py_DECREF(self);
         return NULL;
@@ -487,9 +486,11 @@ NameError_init_impl(PyNameErrorObject *self, PyObject *args, PyObject *name);
 
 static int
 NameError_init_helper(PyObject *self, PyObject *const *args,
-    Py_ssize_t nargs, Py_ssize_t nkw, PyObject *kwargs, PyObject *kwnames)
+    size_t nargsf, PyObject *kwnames, PyObject *kwargs,
+    PyObject *argstuple)
 {
     int return_value = -1;
+    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
     #if defined(Py_BUILD_CORE) && !defined(Py_BUILD_CORE_MODULE)
 
     #define NUM_KEYWORDS 1
@@ -519,7 +520,7 @@ NameError_init_helper(PyObject *self, PyObject *const *args,
     #undef KWTUPLE
     PyObject *argsbuf[1];
     PyObject * const *fastargs;
-    Py_ssize_t noptargs = 0 + nkw - 0;
+    Py_ssize_t noptargs = 0 + (kwargs ? PyDict_GET_SIZE(kwargs) : 0) + (kwnames ? PyTuple_GET_SIZE(kwnames) : 0) - 0;
     PyObject *__clinic_args = NULL;
     PyObject *name = NULL;
 
@@ -533,7 +534,8 @@ NameError_init_helper(PyObject *self, PyObject *const *args,
     }
     name = fastargs[0];
 skip_optional_kwonly:
-    __clinic_args = PyTuple_FromArray(args, nargs);
+    __clinic_args = argstuple ? Py_NewRef(argstuple)
+        : PyTuple_FromArray(args, nargs);
     if (__clinic_args == NULL) {
         goto exit;
     }
@@ -550,16 +552,13 @@ static int
 NameError_init(PyObject *self, PyObject *args, PyObject *kwargs)
 {
     return NameError_init_helper(self, _PyTuple_CAST(args)->ob_item,
-        PyTuple_GET_SIZE(args),
-        kwargs ? PyDict_GET_SIZE(kwargs) : 0,
-        kwargs, NULL);
+        PyTuple_GET_SIZE(args), NULL, kwargs, args);
 }
 
 static PyObject *
 NameError_vectorcall(PyObject *type, PyObject *const *args,
     size_t nargsf, PyObject *kwnames)
 {
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
     PyObject *self;
     int _result;
 
@@ -572,9 +571,8 @@ NameError_vectorcall(PyObject *type, PyObject *const *args,
     if (self == NULL) {
         return NULL;
     }
-    _result = NameError_init_helper(self, args, nargs,
-        kwnames ? PyTuple_GET_SIZE(kwnames) : 0,
-        NULL, kwnames);
+    _result = NameError_init_helper(self, args, nargsf,
+        kwnames, NULL, NULL);
     if (_result != 0) {
         Py_DECREF(self);
         return NULL;
@@ -588,9 +586,11 @@ AttributeError_init_impl(PyAttributeErrorObject *self, PyObject *args,
 
 static int
 AttributeError_init_helper(PyObject *self, PyObject *const *args,
-    Py_ssize_t nargs, Py_ssize_t nkw, PyObject *kwargs, PyObject *kwnames)
+    size_t nargsf, PyObject *kwnames, PyObject *kwargs,
+    PyObject *argstuple)
 {
     int return_value = -1;
+    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
     #if defined(Py_BUILD_CORE) && !defined(Py_BUILD_CORE_MODULE)
 
     #define NUM_KEYWORDS 2
@@ -620,7 +620,7 @@ AttributeError_init_helper(PyObject *self, PyObject *const *args,
     #undef KWTUPLE
     PyObject *argsbuf[2];
     PyObject * const *fastargs;
-    Py_ssize_t noptargs = 0 + nkw - 0;
+    Py_ssize_t noptargs = 0 + (kwargs ? PyDict_GET_SIZE(kwargs) : 0) + (kwnames ? PyTuple_GET_SIZE(kwnames) : 0) - 0;
     PyObject *__clinic_args = NULL;
     PyObject *name = NULL;
     PyObject *obj = NULL;
@@ -641,7 +641,8 @@ AttributeError_init_helper(PyObject *self, PyObject *const *args,
     }
     obj = fastargs[1];
 skip_optional_kwonly:
-    __clinic_args = PyTuple_FromArray(args, nargs);
+    __clinic_args = argstuple ? Py_NewRef(argstuple)
+        : PyTuple_FromArray(args, nargs);
     if (__clinic_args == NULL) {
         goto exit;
     }
@@ -658,16 +659,13 @@ static int
 AttributeError_init(PyObject *self, PyObject *args, PyObject *kwargs)
 {
     return AttributeError_init_helper(self, _PyTuple_CAST(args)->ob_item,
-        PyTuple_GET_SIZE(args),
-        kwargs ? PyDict_GET_SIZE(kwargs) : 0,
-        kwargs, NULL);
+        PyTuple_GET_SIZE(args), NULL, kwargs, args);
 }
 
 static PyObject *
 AttributeError_vectorcall(PyObject *type, PyObject *const *args,
     size_t nargsf, PyObject *kwnames)
 {
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
     PyObject *self;
     int _result;
 
@@ -680,9 +678,8 @@ AttributeError_vectorcall(PyObject *type, PyObject *const *args,
     if (self == NULL) {
         return NULL;
     }
-    _result = AttributeError_init_helper(self, args, nargs,
-        kwnames ? PyTuple_GET_SIZE(kwnames) : 0,
-        NULL, kwnames);
+    _result = AttributeError_init_helper(self, args, nargsf,
+        kwnames, NULL, NULL);
     if (_result != 0) {
         Py_DECREF(self);
         return NULL;
@@ -697,4 +694,4 @@ AttributeError_vectorcall(PyObject *type, PyObject *const *args,
 
 #define BASEEXCEPTION___CAUSE___GETSETDEF {"__cause__", (getter)BaseException___cause___get, (setter)BaseException___cause___set, NULL},
 
-/*[clinic end generated code: output=c8eaffee13bc041d input=a9049054013a1b77]*/
+/*[clinic end generated code: output=d3319c9cb2f85477 input=a9049054013a1b77]*/

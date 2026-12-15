@@ -4929,20 +4929,29 @@ static int
 Test___init___impl(TestObj *self);
 
 static int
-Test___init__(PyObject *self, PyObject *args, PyObject *kwargs)
+Test___init___helper(PyObject *self, PyObject *const *args,
+    size_t nargsf, PyObject *kwnames, PyObject *kwargs,
+    PyObject *argstuple)
 {
     int return_value = -1;
-    PyTypeObject *base_tp = TestType;
+    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
 
-    if ((Py_IS_TYPE(self, base_tp) ||
-         Py_TYPE(self)->tp_new == base_tp->tp_new) &&
-        !_PyArg_NoPositional("Test", args)) {
-        goto exit;
-    }
-    if ((Py_IS_TYPE(self, base_tp) ||
-         Py_TYPE(self)->tp_new == base_tp->tp_new) &&
-        !_PyArg_NoKeywords("Test", kwargs)) {
-        goto exit;
+    if (nargs || kwargs || kwnames) {
+        PyTypeObject *base_tp = TestType;
+
+        if ((Py_IS_TYPE(self, base_tp) ||
+             Py_TYPE(self)->tp_new == base_tp->tp_new) &&
+            !_PyArg_NoPositionalStack("Test", nargs)) {
+            goto exit;
+        }
+        if ((Py_IS_TYPE(self, base_tp) ||
+             Py_TYPE(self)->tp_new == base_tp->tp_new) &&
+            !_PyArg_NoKeywords("Test", kwargs)) {
+            goto exit;
+        }
+        if (!_PyArg_NoKwnames("Test", kwnames)) {
+            goto exit;
+        }
     }
     return_value = Test___init___impl((TestObj *)self);
 
@@ -4950,12 +4959,17 @@ exit:
     return return_value;
 }
 
+static int
+Test___init__(PyObject *self, PyObject *args, PyObject *kwargs)
+{
+    return Test___init___helper(self, NULL,
+        args ? PyTuple_GET_SIZE(args) : 0, NULL, kwargs, args);
+}
+
 static PyObject *
 Test_vectorcall(PyObject *type, PyObject *const *args,
     size_t nargsf, PyObject *kwnames)
 {
-    PyObject *return_value = NULL;
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
     PyObject *self;
     int _result;
 
@@ -4963,29 +4977,23 @@ Test_vectorcall(PyObject *type, PyObject *const *args,
     /* Make sure the type object is immutable: the generated
      * vectorcall doesn't deal e.g. with users reassigning __init__. */
     assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
-    if (!_PyArg_NoPositionalStack("Test", nargs) ||
-        !_PyArg_NoKwnames("Test", kwnames)) {
-        goto exit;
-    }
     self = _PyType_CAST(type)->tp_new(_PyType_CAST(type),
         (PyObject *)&_Py_SINGLETON(tuple_empty), NULL);
     if (self == NULL) {
-        goto exit;
+        return NULL;
     }
-    _result = Test___init___impl((TestObj *)self);
+    _result = Test___init___helper(self, args, nargsf,
+        kwnames, NULL, NULL);
     if (_result != 0) {
         Py_DECREF(self);
-        goto exit;
+        return NULL;
     }
-    return_value = self;
-
-exit:
-    return return_value;
+    return self;
 }
 
 static int
 Test___init___impl(TestObj *self)
-/*[clinic end generated code: output=ce04b9d7beacd894 input=645fe693f6c6b9b6]*/
+/*[clinic end generated code: output=c30426c3af48fa7c input=645fe693f6c6b9b6]*/
 
 
 /*[clinic input]
@@ -5250,17 +5258,30 @@ static PyObject *
 Test_impl(PyTypeObject *type, PyObject *args);
 
 static PyObject *
-Test(PyTypeObject *type, PyObject *args, PyObject *kwargs)
+Test_helper(PyTypeObject *type, PyObject *const *args,
+    size_t nargsf, PyObject *kwnames, PyObject *kwargs,
+    PyObject *argstuple)
 {
     PyObject *return_value = NULL;
-    PyTypeObject *base_tp = TestType;
+    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
     PyObject *__clinic_args = NULL;
 
-    if ((type == base_tp || type->tp_init == base_tp->tp_init) &&
-        !_PyArg_NoKeywords("Test", kwargs)) {
+    if (kwargs || kwnames) {
+        PyTypeObject *base_tp = TestType;
+
+        if ((type == base_tp || type->tp_init == base_tp->tp_init) &&
+            !_PyArg_NoKeywords("Test", kwargs)) {
+            goto exit;
+        }
+        if (!_PyArg_NoKwnames("Test", kwnames)) {
+            goto exit;
+        }
+    }
+    __clinic_args = argstuple ? Py_NewRef(argstuple)
+        : PyTuple_FromArray(args, nargs);
+    if (__clinic_args == NULL) {
         goto exit;
     }
-    __clinic_args = Py_NewRef(args);
     return_value = Test_impl(type, __clinic_args);
 
 exit:
@@ -5271,36 +5292,129 @@ exit:
 }
 
 static PyObject *
+Test(PyTypeObject *type, PyObject *args, PyObject *kwargs)
+{
+    return Test_helper(type, _PyTuple_CAST(args)->ob_item,
+        PyTuple_GET_SIZE(args), NULL, kwargs, args);
+}
+
+static PyObject *
 Test_vectorcall(PyObject *type, PyObject *const *args,
     size_t nargsf, PyObject *kwnames)
 {
-    PyObject *return_value = NULL;
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
-    PyObject *__clinic_args = NULL;
-
     assert(_PyType_CAST(type)->tp_new == Test);
     /* Make sure the type object is immutable: the generated
      * vectorcall doesn't deal e.g. with users reassigning __init__. */
     assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
-    if (!_PyArg_NoKwnames("Test", kwnames)) {
-        goto exit;
-    }
-    __clinic_args = PyTuple_FromArray(args, nargs);
-    if (__clinic_args == NULL) {
-        goto exit;
-    }
-    return_value = Test_impl(_PyType_CAST(type), __clinic_args);
-
-exit:
-    /* Cleanup for args */
-    Py_XDECREF(__clinic_args);
-
-    return return_value;
+    return Test_helper(_PyType_CAST(type), args, nargsf,
+        kwnames, NULL, NULL);
 }
 
 static PyObject *
 Test_impl(PyTypeObject *type, PyObject *args)
-/*[clinic end generated code: output=07f68e3971ed24cc input=1dc824fd6cec5f8e]*/
+/*[clinic end generated code: output=54ccaf3ced844063 input=1dc824fd6cec5f8e]*/
+
+
+/*[clinic input]
+@vectorcall
+@critical_section
+Test.__init__
+    obj: self(type="TestObj *")
+    a: object(subclass_of='clinic_state()->TestType')
+    /
+
+Vectorcall init with a renamed self, a lock and clinic_state().
+
+The helper which parses the arguments gets self as its parameter, so the
+lock names it, and the vectorcall calls the helper after tp_new, so
+clinic_state() can use self.
+[clinic start generated code]*/
+
+PyDoc_STRVAR(Test___init____doc__,
+"Test(a, /)\n"
+"--\n"
+"\n"
+"Vectorcall init with a renamed self, a lock and clinic_state().\n"
+"\n"
+"The helper which parses the arguments gets self as its parameter, so the\n"
+"lock names it, and the vectorcall calls the helper after tp_new, so\n"
+"clinic_state() can use self.");
+
+static int
+Test___init___impl(TestObj *obj, PyObject *a);
+
+static int
+Test___init___helper(PyObject *obj, PyObject *const *args,
+    size_t nargsf, PyObject *kwnames, PyObject *kwargs,
+    PyObject *argstuple)
+{
+    int return_value = -1;
+    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
+    PyObject *a;
+
+    if (kwargs || kwnames) {
+        PyTypeObject *base_tp = TestType;
+
+        if ((Py_IS_TYPE(obj, base_tp) ||
+             Py_TYPE(obj)->tp_new == base_tp->tp_new) &&
+            !_PyArg_NoKeywords("Test", kwargs)) {
+            goto exit;
+        }
+        if (!_PyArg_NoKwnames("Test", kwnames)) {
+            goto exit;
+        }
+    }
+    if (!_PyArg_CheckPositional("Test", nargs, 1, 1)) {
+        goto exit;
+    }
+    if (!PyObject_TypeCheck(args[0], clinic_state()->TestType)) {
+        _PyArg_BadArgument("Test", "argument 1", (clinic_state()->TestType)->tp_name, args[0]);
+        goto exit;
+    }
+    a = args[0];
+    Py_BEGIN_CRITICAL_SECTION(obj);
+    return_value = Test___init___impl((TestObj *)obj, a);
+    Py_END_CRITICAL_SECTION();
+
+exit:
+    return return_value;
+}
+
+static int
+Test___init__(PyObject *obj, PyObject *args, PyObject *kwargs)
+{
+    return Test___init___helper(obj, _PyTuple_CAST(args)->ob_item,
+        PyTuple_GET_SIZE(args), NULL, kwargs, args);
+}
+
+static PyObject *
+Test_vectorcall(PyObject *type, PyObject *const *args,
+    size_t nargsf, PyObject *kwnames)
+{
+    PyObject *self;
+    int _result;
+
+    assert(_PyType_CAST(type)->tp_init == Test___init__);
+    /* Make sure the type object is immutable: the generated
+     * vectorcall doesn't deal e.g. with users reassigning __init__. */
+    assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
+    self = _PyType_CAST(type)->tp_new(_PyType_CAST(type),
+        (PyObject *)&_Py_SINGLETON(tuple_empty), NULL);
+    if (self == NULL) {
+        return NULL;
+    }
+    _result = Test___init___helper(self, args, nargsf,
+        kwnames, NULL, NULL);
+    if (_result != 0) {
+        Py_DECREF(self);
+        return NULL;
+    }
+    return self;
+}
+
+static int
+Test___init___impl(TestObj *obj, PyObject *a)
+/*[clinic end generated code: output=52139154312f45a2 input=42d5c80044f9a875]*/
 
 
 /*[clinic input]

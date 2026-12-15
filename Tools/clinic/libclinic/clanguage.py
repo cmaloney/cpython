@@ -438,21 +438,6 @@ class CLanguage(Language):
         template_dict['parser_parameters'] = ", ".join(data.impl_parameters[1:])
         template_dict['impl_arguments'] = ", ".join(data.impl_arguments)
 
-        # First vectorcall argument depends on method.
-        if f.tp_vectorcall and f.cls:
-            if f.kind is METHOD_INIT:
-                vc_first = f"({f.cls.typedef})self"
-            elif f.kind is METHOD_NEW:
-                vc_first = "_PyType_CAST(type)"
-            else:
-                raise AssertionError(
-                    f"Unhandled function kind for vectorcall: {f.kind!r}"
-                )
-            vc_impl_args = [vc_first] + data.impl_arguments[1:]
-            template_dict['vectorcall_impl_arguments'] = ", ".join(vc_impl_args)
-        else:
-            pass
-
         template_dict['return_conversion'] = libclinic.format_escape("".join(data.return_conversion).rstrip())
         template_dict['post_parsing'] = libclinic.format_escape("".join(data.post_parsing).rstrip())
         template_dict['cleanup'] = libclinic.format_escape("".join(data.cleanup))

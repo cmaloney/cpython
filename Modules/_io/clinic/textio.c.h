@@ -226,9 +226,11 @@ _io_IncrementalNewlineDecoder___init___impl(nldecoder_object *self,
 
 static int
 _io_IncrementalNewlineDecoder___init___helper(PyObject *self, PyObject *const *args,
-    Py_ssize_t nargs, Py_ssize_t nkw, PyObject *kwargs, PyObject *kwnames)
+    size_t nargsf, PyObject *kwnames, PyObject *kwargs,
+    PyObject *argstuple)
 {
     int return_value = -1;
+    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
     #if defined(Py_BUILD_CORE) && !defined(Py_BUILD_CORE_MODULE)
 
     #define NUM_KEYWORDS 3
@@ -257,7 +259,7 @@ _io_IncrementalNewlineDecoder___init___helper(PyObject *self, PyObject *const *a
     };
     #undef KWTUPLE
     PyObject *argsbuf[3];
-    Py_ssize_t noptargs = nargs + nkw - 2;
+    Py_ssize_t noptargs = nargs + (kwargs ? PyDict_GET_SIZE(kwargs) : 0) + (kwnames ? PyTuple_GET_SIZE(kwnames) : 0) - 2;
     PyObject *decoder;
     int translate;
     PyObject *errors = NULL;
@@ -287,66 +289,32 @@ static int
 _io_IncrementalNewlineDecoder___init__(PyObject *self, PyObject *args, PyObject *kwargs)
 {
     return _io_IncrementalNewlineDecoder___init___helper(self, _PyTuple_CAST(args)->ob_item,
-        PyTuple_GET_SIZE(args),
-        kwargs ? PyDict_GET_SIZE(kwargs) : 0,
-        kwargs, NULL);
+        PyTuple_GET_SIZE(args), NULL, kwargs, args);
 }
 
 static PyObject *
 _io_IncrementalNewlineDecoder_vectorcall(PyObject *type, PyObject *const *args,
     size_t nargsf, PyObject *kwnames)
 {
-    PyObject *return_value = NULL;
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
     PyObject *self;
     int _result;
-    PyObject *decoder;
-    int translate;
-    PyObject *errors = NULL;
 
     assert(_PyType_CAST(type)->tp_init == _io_IncrementalNewlineDecoder___init__);
     /* Make sure the type object is immutable: the generated
      * vectorcall doesn't deal e.g. with users reassigning __init__. */
     assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
-    if (kwnames != NULL || nargs < 2 || nargs > 3) {
-        self = _PyType_CAST(type)->tp_new(_PyType_CAST(type),
-            (PyObject *)&_Py_SINGLETON(tuple_empty), NULL);
-        if (self == NULL) {
-            return NULL;
-        }
-        _result = _io_IncrementalNewlineDecoder___init___helper(self, args, nargs,
-            kwnames ? PyTuple_GET_SIZE(kwnames) : 0,
-            NULL, kwnames);
-        if (_result != 0) {
-            Py_DECREF(self);
-            return NULL;
-        }
-        return self;
-    }
-    decoder = args[0];
-    translate = PyObject_IsTrue(args[1]);
-    if (translate < 0) {
-        goto exit;
-    }
-    if (nargs < 3) {
-        goto skip_optional;
-    }
-    errors = args[2];
-skip_optional:
     self = _PyType_CAST(type)->tp_new(_PyType_CAST(type),
         (PyObject *)&_Py_SINGLETON(tuple_empty), NULL);
     if (self == NULL) {
-        goto exit;
+        return NULL;
     }
-    _result = _io_IncrementalNewlineDecoder___init___impl((nldecoder_object *)self, decoder, translate, errors);
+    _result = _io_IncrementalNewlineDecoder___init___helper(self, args, nargsf,
+        kwnames, NULL, NULL);
     if (_result != 0) {
         Py_DECREF(self);
-        goto exit;
+        return NULL;
     }
-    return_value = self;
-
-exit:
-    return return_value;
+    return self;
 }
 
 PyDoc_STRVAR(_io_IncrementalNewlineDecoder_decode__doc__,
@@ -1313,4 +1281,4 @@ _io_TextIOWrapper_buffer_get(PyObject *self, void *Py_UNUSED(context))
 
 #define _IO_TEXTIOWRAPPER_BUFFER_GETSETDEF {"buffer", (getter)_io_TextIOWrapper_buffer_get, (setter)NULL, NULL},
 
-/*[clinic end generated code: output=446872d2b5cfc782 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=540e05bd5458ab1a input=a9049054013a1b77]*/

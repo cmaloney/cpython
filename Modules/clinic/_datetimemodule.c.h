@@ -26,9 +26,11 @@ delta_new_impl(PyTypeObject *type, PyObject *days, PyObject *seconds,
 
 static PyObject *
 delta_new_helper(PyTypeObject *type, PyObject *const *args,
-    Py_ssize_t nargs, Py_ssize_t nkw, PyObject *kwargs, PyObject *kwnames)
+    size_t nargsf, PyObject *kwnames, PyObject *kwargs,
+    PyObject *argstuple)
 {
     PyObject *return_value = NULL;
+    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
     #if defined(Py_BUILD_CORE) && !defined(Py_BUILD_CORE_MODULE)
 
     #define NUM_KEYWORDS 7
@@ -57,7 +59,7 @@ delta_new_helper(PyTypeObject *type, PyObject *const *args,
     };
     #undef KWTUPLE
     PyObject *argsbuf[7];
-    Py_ssize_t noptargs = nargs + nkw - 0;
+    Py_ssize_t noptargs = nargs + (kwargs ? PyDict_GET_SIZE(kwargs) : 0) + (kwnames ? PyTuple_GET_SIZE(kwnames) : 0) - 0;
     PyObject *days = NULL;
     PyObject *seconds = NULL;
     PyObject *microseconds = NULL;
@@ -122,66 +124,19 @@ static PyObject *
 delta_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
 {
     return delta_new_helper(type, _PyTuple_CAST(args)->ob_item,
-        PyTuple_GET_SIZE(args),
-        kwargs ? PyDict_GET_SIZE(kwargs) : 0,
-        kwargs, NULL);
+        PyTuple_GET_SIZE(args), NULL, kwargs, args);
 }
 
 static PyObject *
 delta_vectorcall(PyObject *type, PyObject *const *args,
     size_t nargsf, PyObject *kwnames)
 {
-    PyObject *return_value = NULL;
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
-    PyObject *days = NULL;
-    PyObject *seconds = NULL;
-    PyObject *microseconds = NULL;
-    PyObject *milliseconds = NULL;
-    PyObject *minutes = NULL;
-    PyObject *hours = NULL;
-    PyObject *weeks = NULL;
-
     assert(_PyType_CAST(type)->tp_new == delta_new);
     /* Make sure the type object is immutable: the generated
      * vectorcall doesn't deal e.g. with users reassigning __init__. */
     assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
-    if (kwnames != NULL || nargs > 7) {
-        return delta_new_helper(_PyType_CAST(type), args, nargs,
-            kwnames ? PyTuple_GET_SIZE(kwnames) : 0,
-            NULL, kwnames);
-    }
-    if (nargs < 1) {
-        goto skip_optional;
-    }
-    days = args[0];
-    if (nargs < 2) {
-        goto skip_optional;
-    }
-    seconds = args[1];
-    if (nargs < 3) {
-        goto skip_optional;
-    }
-    microseconds = args[2];
-    if (nargs < 4) {
-        goto skip_optional;
-    }
-    milliseconds = args[3];
-    if (nargs < 5) {
-        goto skip_optional;
-    }
-    minutes = args[4];
-    if (nargs < 6) {
-        goto skip_optional;
-    }
-    hours = args[5];
-    if (nargs < 7) {
-        goto skip_optional;
-    }
-    weeks = args[6];
-skip_optional:
-    return_value = delta_new_impl(_PyType_CAST(type), days, seconds, microseconds, milliseconds, minutes, hours, weeks);
-
-    return return_value;
+    return delta_new_helper(_PyType_CAST(type), args, nargsf,
+        kwnames, NULL, NULL);
 }
 
 PyDoc_STRVAR(datetime_date__doc__,
@@ -734,9 +689,11 @@ timezone_new_impl(PyTypeObject *type, PyObject *offset, PyObject *name);
 
 static PyObject *
 timezone_new_helper(PyTypeObject *type, PyObject *const *args,
-    Py_ssize_t nargs, Py_ssize_t nkw, PyObject *kwargs, PyObject *kwnames)
+    size_t nargsf, PyObject *kwnames, PyObject *kwargs,
+    PyObject *argstuple)
 {
     PyObject *return_value = NULL;
+    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
     #if defined(Py_BUILD_CORE) && !defined(Py_BUILD_CORE_MODULE)
 
     #define NUM_KEYWORDS 2
@@ -765,7 +722,7 @@ timezone_new_helper(PyTypeObject *type, PyObject *const *args,
     };
     #undef KWTUPLE
     PyObject *argsbuf[2];
-    Py_ssize_t noptargs = nargs + nkw - 1;
+    Py_ssize_t noptargs = nargs + (kwargs ? PyDict_GET_SIZE(kwargs) : 0) + (kwnames ? PyTuple_GET_SIZE(kwnames) : 0) - 1;
     PyObject *offset;
     PyObject *name = NULL;
 
@@ -798,47 +755,19 @@ static PyObject *
 timezone_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
 {
     return timezone_new_helper(type, _PyTuple_CAST(args)->ob_item,
-        PyTuple_GET_SIZE(args),
-        kwargs ? PyDict_GET_SIZE(kwargs) : 0,
-        kwargs, NULL);
+        PyTuple_GET_SIZE(args), NULL, kwargs, args);
 }
 
 static PyObject *
 timezone_vectorcall(PyObject *type, PyObject *const *args,
     size_t nargsf, PyObject *kwnames)
 {
-    PyObject *return_value = NULL;
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
-    PyObject *offset;
-    PyObject *name = NULL;
-
     assert(_PyType_CAST(type)->tp_new == timezone_new);
     /* Make sure the type object is immutable: the generated
      * vectorcall doesn't deal e.g. with users reassigning __init__. */
     assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
-    if (kwnames != NULL || nargs < 1 || nargs > 2) {
-        return timezone_new_helper(_PyType_CAST(type), args, nargs,
-            kwnames ? PyTuple_GET_SIZE(kwnames) : 0,
-            NULL, kwnames);
-    }
-    if (!PyObject_TypeCheck(args[0], DELTA_TYPE(NO_STATE))) {
-        _PyArg_BadArgument("timezone", "argument 'offset'", (DELTA_TYPE(NO_STATE))->tp_name, args[0]);
-        goto exit;
-    }
-    offset = args[0];
-    if (nargs < 2) {
-        goto skip_optional;
-    }
-    if (!PyUnicode_Check(args[1])) {
-        _PyArg_BadArgument("timezone", "argument 'name'", "str", args[1]);
-        goto exit;
-    }
-    name = args[1];
-skip_optional:
-    return_value = timezone_new_impl(_PyType_CAST(type), offset, name);
-
-exit:
-    return return_value;
+    return timezone_new_helper(_PyType_CAST(type), args, nargsf,
+        kwnames, NULL, NULL);
 }
 
 PyDoc_STRVAR(datetime_time__doc__,
@@ -2193,4 +2122,4 @@ datetime_datetime___reduce__(PyObject *self, PyObject *Py_UNUSED(ignored))
 {
     return datetime_datetime___reduce___impl((PyDateTime_DateTime *)self);
 }
-/*[clinic end generated code: output=98ad6921892797b5 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=3ca29270429c62bb input=a9049054013a1b77]*/

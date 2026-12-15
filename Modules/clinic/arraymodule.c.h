@@ -719,54 +719,25 @@ static PyObject *
 array_new_impl(PyTypeObject *type, const char *s, PyObject *initial);
 
 static PyObject *
-array_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
-{
-    PyObject *return_value = NULL;
-    PyTypeObject *base_tp = clinic_state()->ArrayType;
-    const char *s;
-    PyObject *initial = NULL;
-
-    if ((type == base_tp || type->tp_init == base_tp->tp_init) &&
-        !_PyArg_NoKeywords("array", kwargs)) {
-        goto exit;
-    }
-    if (!_PyArg_CheckPositional("array", PyTuple_GET_SIZE(args), 1, 2)) {
-        goto exit;
-    }
-    if (!PyUnicode_Check(PyTuple_GET_ITEM(args, 0))) {
-        _PyArg_BadArgument("array", "argument 1", "str", PyTuple_GET_ITEM(args, 0));
-        goto exit;
-    }
-    s = _PyUnicode_AsUTF8NoNUL(PyTuple_GET_ITEM(args, 0));
-    if (s == NULL) {
-        goto exit;
-    }
-    if (PyTuple_GET_SIZE(args) < 2) {
-        goto skip_optional;
-    }
-    initial = PyTuple_GET_ITEM(args, 1);
-skip_optional:
-    return_value = array_new_impl(type, s, initial);
-
-exit:
-    return return_value;
-}
-
-static PyObject *
-array_vectorcall(PyObject *type, PyObject *const *args,
-    size_t nargsf, PyObject *kwnames)
+array_new_helper(PyTypeObject *type, PyObject *const *args,
+    size_t nargsf, PyObject *kwnames, PyObject *kwargs,
+    PyObject *argstuple)
 {
     PyObject *return_value = NULL;
     Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
     const char *s;
     PyObject *initial = NULL;
 
-    assert(_PyType_CAST(type)->tp_new == array_new);
-    /* Make sure the type object is immutable: the generated
-     * vectorcall doesn't deal e.g. with users reassigning __init__. */
-    assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
-    if (!_PyArg_NoKwnames("array", kwnames)) {
-        goto exit;
+    if (kwargs || kwnames) {
+        PyTypeObject *base_tp = clinic_state()->ArrayType;
+
+        if ((type == base_tp || type->tp_init == base_tp->tp_init) &&
+            !_PyArg_NoKeywords("array", kwargs)) {
+            goto exit;
+        }
+        if (!_PyArg_NoKwnames("array", kwnames)) {
+            goto exit;
+        }
     }
     if (!_PyArg_CheckPositional("array", nargs, 1, 2)) {
         goto exit;
@@ -784,10 +755,29 @@ array_vectorcall(PyObject *type, PyObject *const *args,
     }
     initial = args[1];
 skip_optional:
-    return_value = array_new_impl(_PyType_CAST(type), s, initial);
+    return_value = array_new_impl(type, s, initial);
 
 exit:
     return return_value;
+}
+
+static PyObject *
+array_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
+{
+    return array_new_helper(type, _PyTuple_CAST(args)->ob_item,
+        PyTuple_GET_SIZE(args), NULL, kwargs, args);
+}
+
+static PyObject *
+array_vectorcall(PyObject *type, PyObject *const *args,
+    size_t nargsf, PyObject *kwnames)
+{
+    assert(_PyType_CAST(type)->tp_new == array_new);
+    /* Make sure the type object is immutable: the generated
+     * vectorcall doesn't deal e.g. with users reassigning __init__. */
+    assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
+    return array_new_helper(_PyType_CAST(type), args, nargsf,
+        kwnames, NULL, NULL);
 }
 
 PyDoc_STRVAR(array_arrayiterator___reduce____doc__,
@@ -833,4 +823,4 @@ array_arrayiterator___setstate__(PyObject *self, PyObject *state)
 
     return return_value;
 }
-/*[clinic end generated code: output=ce804ee72e207201 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=4f48600c6af40317 input=a9049054013a1b77]*/

@@ -1294,6 +1294,9 @@ class self_converter(CConverter):
     def set_template_dict(self, template_dict: TemplateDict) -> None:
         template_dict['self_name'] = self.name
         template_dict['self_type'] = self.parser_type
+        self.set_type_check(template_dict)
+
+    def set_type_check(self, template_dict: TemplateDict) -> None:
         kind = self.function.kind
         cls = self.function.cls
 
@@ -1382,6 +1385,15 @@ class varpos_tuple_converter(VarPosCConverter):
                             goto exit;
                         }}}}
                         """
+                elif self.function.tp_vectorcall and not max_pos:
+                    # Reuse the slot's args tuple; the vectorcall has none.
+                    return f"""
+                        {paramname} = argstuple ? Py_NewRef(argstuple)
+                            : PyTuple_FromArray(args, nargs);
+                        if ({paramname} == NULL) {{{{
+                            goto exit;
+                        }}}}
+                        """
                 else:
                     return f"""
                         {paramname} = PyTuple_FromArray({start}, {size});
@@ -1454,6 +1466,7 @@ class var_keyword_dict_converter(VarKeywordCConverter):
         # NULL when there are no keywords: no call allocates an empty dict.
         param_name = self.parser_name
         if vectorcall:
+            assert self.function.tp_vectorcall
             return f"""
                 if (kwnames != NULL) {{{{
                     {param_name} = _PyStack_AsDict(args + nargs, kwnames);
@@ -1461,7 +1474,8 @@ class var_keyword_dict_converter(VarKeywordCConverter):
                         goto exit;
                     }}}}
                 }}}}
+                else {{{{
+                    {param_name} = Py_XNewRef(kwargs);
+                }}}}
                 """
-        if not self.function.tp_vectorcall:
-            return f"{param_name} = kwargs;\n"
-        return f"{param_name} = Py_XNewRef(kwargs);\n"
+        return f"{param_name} = kwargs;\n"

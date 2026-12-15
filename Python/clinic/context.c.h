@@ -125,9 +125,11 @@ contextvar_tp_new_impl(PyTypeObject *type, PyObject *name, PyObject *def);
 
 static PyObject *
 contextvar_tp_new_helper(PyTypeObject *type, PyObject *const *args,
-    Py_ssize_t nargs, Py_ssize_t nkw, PyObject *kwargs, PyObject *kwnames)
+    size_t nargsf, PyObject *kwnames, PyObject *kwargs,
+    PyObject *argstuple)
 {
     PyObject *return_value = NULL;
+    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
     #if defined(Py_BUILD_CORE) && !defined(Py_BUILD_CORE_MODULE)
 
     #define NUM_KEYWORDS 1
@@ -156,7 +158,7 @@ contextvar_tp_new_helper(PyTypeObject *type, PyObject *const *args,
     };
     #undef KWTUPLE
     PyObject *argsbuf[2];
-    Py_ssize_t noptargs = nargs + nkw - 1;
+    Py_ssize_t noptargs = nargs + (kwargs ? PyDict_GET_SIZE(kwargs) : 0) + (kwnames ? PyTuple_GET_SIZE(kwnames) : 0) - 1;
     PyObject *name;
     PyObject *def = NULL;
 
@@ -181,24 +183,19 @@ static PyObject *
 contextvar_tp_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
 {
     return contextvar_tp_new_helper(type, _PyTuple_CAST(args)->ob_item,
-        PyTuple_GET_SIZE(args),
-        kwargs ? PyDict_GET_SIZE(kwargs) : 0,
-        kwargs, NULL);
+        PyTuple_GET_SIZE(args), NULL, kwargs, args);
 }
 
 static PyObject *
 contextvar_tp_vectorcall(PyObject *type, PyObject *const *args,
     size_t nargsf, PyObject *kwnames)
 {
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
-
     assert(_PyType_CAST(type)->tp_new == contextvar_tp_new);
     /* Make sure the type object is immutable: the generated
      * vectorcall doesn't deal e.g. with users reassigning __init__. */
     assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
-    return contextvar_tp_new_helper(_PyType_CAST(type), args, nargs,
-        kwnames ? PyTuple_GET_SIZE(kwnames) : 0,
-        NULL, kwnames);
+    return contextvar_tp_new_helper(_PyType_CAST(type), args, nargsf,
+        kwnames, NULL, NULL);
 }
 
 PyDoc_STRVAR(_contextvars_ContextVar_get__doc__,
@@ -344,4 +341,4 @@ token_exit(PyObject *self, PyObject *const *args, Py_ssize_t nargs)
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=b9b3987641a02061 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=9a61d662a05a9658 input=a9049054013a1b77]*/

@@ -20,9 +20,11 @@ zoneinfo_ZoneInfo_impl(PyTypeObject *type, PyObject *key);
 
 static PyObject *
 zoneinfo_ZoneInfo_helper(PyTypeObject *type, PyObject *const *args,
-    Py_ssize_t nargs, Py_ssize_t nkw, PyObject *kwargs, PyObject *kwnames)
+    size_t nargsf, PyObject *kwnames, PyObject *kwargs,
+    PyObject *argstuple)
 {
     PyObject *return_value = NULL;
+    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
     #if defined(Py_BUILD_CORE) && !defined(Py_BUILD_CORE_MODULE)
 
     #define NUM_KEYWORDS 1
@@ -71,34 +73,19 @@ static PyObject *
 zoneinfo_ZoneInfo(PyTypeObject *type, PyObject *args, PyObject *kwargs)
 {
     return zoneinfo_ZoneInfo_helper(type, _PyTuple_CAST(args)->ob_item,
-        PyTuple_GET_SIZE(args),
-        kwargs ? PyDict_GET_SIZE(kwargs) : 0,
-        kwargs, NULL);
+        PyTuple_GET_SIZE(args), NULL, kwargs, args);
 }
 
 static PyObject *
 zoneinfo_ZoneInfo_vectorcall(PyObject *type, PyObject *const *args,
     size_t nargsf, PyObject *kwnames)
 {
-    PyObject *return_value = NULL;
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
-    PyObject *key;
-
     assert(_PyType_CAST(type)->tp_new == zoneinfo_ZoneInfo);
     /* Make sure the type object is immutable: the generated
      * vectorcall doesn't deal e.g. with users reassigning __init__. */
     assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
-    if (kwnames != NULL || nargs < 1 || nargs > 1) {
-        return zoneinfo_ZoneInfo_helper(_PyType_CAST(type), args, nargs,
-            kwnames ? PyTuple_GET_SIZE(kwnames) : 0,
-            NULL, kwnames);
-    }
-    key = args[0];
-    Py_BEGIN_CRITICAL_SECTION(type);
-    return_value = zoneinfo_ZoneInfo_impl(_PyType_CAST(type), key);
-    Py_END_CRITICAL_SECTION();
-
-    return return_value;
+    return zoneinfo_ZoneInfo_helper(_PyType_CAST(type), args, nargsf,
+        kwnames, NULL, NULL);
 }
 
 PyDoc_STRVAR(zoneinfo_ZoneInfo_from_file__doc__,
@@ -464,4 +451,4 @@ zoneinfo_ZoneInfo___init_subclass__(PyObject *type, PyObject *args, PyObject *kw
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=ef3ccaa1b1d49bdd input=a9049054013a1b77]*/
+/*[clinic end generated code: output=b845339b124fe38a input=a9049054013a1b77]*/

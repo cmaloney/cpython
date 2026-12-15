@@ -291,22 +291,31 @@ static PyObject *
 filter_new_impl(PyTypeObject *type, PyObject *func, PyObject *seq);
 
 static PyObject *
-filter_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
+filter_new_helper(PyTypeObject *type, PyObject *const *args,
+    size_t nargsf, PyObject *kwnames, PyObject *kwargs,
+    PyObject *argstuple)
 {
     PyObject *return_value = NULL;
-    PyTypeObject *base_tp = &PyFilter_Type;
+    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
     PyObject *func;
     PyObject *seq;
 
-    if ((type == base_tp || type->tp_init == base_tp->tp_init) &&
-        !_PyArg_NoKeywords("filter", kwargs)) {
+    if (kwargs || kwnames) {
+        PyTypeObject *base_tp = &PyFilter_Type;
+
+        if ((type == base_tp || type->tp_init == base_tp->tp_init) &&
+            !_PyArg_NoKeywords("filter", kwargs)) {
+            goto exit;
+        }
+        if (!_PyArg_NoKwnames("filter", kwnames)) {
+            goto exit;
+        }
+    }
+    if (!_PyArg_CheckPositional("filter", nargs, 2, 2)) {
         goto exit;
     }
-    if (!_PyArg_CheckPositional("filter", PyTuple_GET_SIZE(args), 2, 2)) {
-        goto exit;
-    }
-    func = PyTuple_GET_ITEM(args, 0);
-    seq = PyTuple_GET_ITEM(args, 1);
+    func = args[0];
+    seq = args[1];
     return_value = filter_new_impl(type, func, seq);
 
 exit:
@@ -314,30 +323,22 @@ exit:
 }
 
 static PyObject *
+filter_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
+{
+    return filter_new_helper(type, _PyTuple_CAST(args)->ob_item,
+        PyTuple_GET_SIZE(args), NULL, kwargs, args);
+}
+
+static PyObject *
 filter_vectorcall(PyObject *type, PyObject *const *args,
     size_t nargsf, PyObject *kwnames)
 {
-    PyObject *return_value = NULL;
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
-    PyObject *func;
-    PyObject *seq;
-
     assert(_PyType_CAST(type)->tp_new == filter_new);
     /* Make sure the type object is immutable: the generated
      * vectorcall doesn't deal e.g. with users reassigning __init__. */
     assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
-    if (!_PyArg_NoKwnames("filter", kwnames)) {
-        goto exit;
-    }
-    if (!_PyArg_CheckPositional("filter", nargs, 2, 2)) {
-        goto exit;
-    }
-    func = args[0];
-    seq = args[1];
-    return_value = filter_new_impl(_PyType_CAST(type), func, seq);
-
-exit:
-    return return_value;
+    return filter_new_helper(_PyType_CAST(type), args, nargsf,
+        kwnames, NULL, NULL);
 }
 
 PyDoc_STRVAR(builtin_format__doc__,
@@ -875,9 +876,11 @@ map_new_impl(PyTypeObject *type, PyObject *function, PyObject *iterable,
 
 static PyObject *
 map_new_helper(PyTypeObject *type, PyObject *const *args,
-    Py_ssize_t nargs, Py_ssize_t nkw, PyObject *kwargs, PyObject *kwnames)
+    size_t nargsf, PyObject *kwnames, PyObject *kwargs,
+    PyObject *argstuple)
 {
     PyObject *return_value = NULL;
+    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
     #if defined(Py_BUILD_CORE) && !defined(Py_BUILD_CORE_MODULE)
 
     #define NUM_KEYWORDS 1
@@ -907,7 +910,7 @@ map_new_helper(PyTypeObject *type, PyObject *const *args,
     #undef KWTUPLE
     PyObject *argsbuf[3];
     PyObject * const *fastargs;
-    Py_ssize_t noptargs = Py_MIN(nargs, 2) + nkw - 2;
+    Py_ssize_t noptargs = Py_MIN(nargs, 2) + (kwargs ? PyDict_GET_SIZE(kwargs) : 0) + (kwnames ? PyTuple_GET_SIZE(kwnames) : 0) - 2;
     PyObject *function;
     PyObject *iterable;
     PyObject * const *iterables;
@@ -941,24 +944,19 @@ static PyObject *
 map_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
 {
     return map_new_helper(type, _PyTuple_CAST(args)->ob_item,
-        PyTuple_GET_SIZE(args),
-        kwargs ? PyDict_GET_SIZE(kwargs) : 0,
-        kwargs, NULL);
+        PyTuple_GET_SIZE(args), NULL, kwargs, args);
 }
 
 static PyObject *
 map_vectorcall(PyObject *type, PyObject *const *args,
     size_t nargsf, PyObject *kwnames)
 {
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
-
     assert(_PyType_CAST(type)->tp_new == map_new);
     /* Make sure the type object is immutable: the generated
      * vectorcall doesn't deal e.g. with users reassigning __init__. */
     assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
-    return map_new_helper(_PyType_CAST(type), args, nargs,
-        kwnames ? PyTuple_GET_SIZE(kwnames) : 0,
-        NULL, kwnames);
+    return map_new_helper(_PyType_CAST(type), args, nargsf,
+        kwnames, NULL, NULL);
 }
 
 PyDoc_STRVAR(builtin_setattr__doc__,
@@ -1684,9 +1682,11 @@ zip_new_impl(PyTypeObject *type, PyObject * const *iterables,
 
 static PyObject *
 zip_new_helper(PyTypeObject *type, PyObject *const *args,
-    Py_ssize_t nargs, Py_ssize_t nkw, PyObject *kwargs, PyObject *kwnames)
+    size_t nargsf, PyObject *kwnames, PyObject *kwargs,
+    PyObject *argstuple)
 {
     PyObject *return_value = NULL;
+    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
     #if defined(Py_BUILD_CORE) && !defined(Py_BUILD_CORE_MODULE)
 
     #define NUM_KEYWORDS 1
@@ -1716,7 +1716,7 @@ zip_new_helper(PyTypeObject *type, PyObject *const *args,
     #undef KWTUPLE
     PyObject *argsbuf[1];
     PyObject * const *fastargs;
-    Py_ssize_t noptargs = 0 + nkw - 0;
+    Py_ssize_t noptargs = 0 + (kwargs ? PyDict_GET_SIZE(kwargs) : 0) + (kwnames ? PyTuple_GET_SIZE(kwnames) : 0) - 0;
     PyObject * const *iterables;
     Py_ssize_t iterables_length;
     int strict = 0;
@@ -1746,23 +1746,18 @@ static PyObject *
 zip_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
 {
     return zip_new_helper(type, _PyTuple_CAST(args)->ob_item,
-        PyTuple_GET_SIZE(args),
-        kwargs ? PyDict_GET_SIZE(kwargs) : 0,
-        kwargs, NULL);
+        PyTuple_GET_SIZE(args), NULL, kwargs, args);
 }
 
 static PyObject *
 zip_vectorcall(PyObject *type, PyObject *const *args,
     size_t nargsf, PyObject *kwnames)
 {
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
-
     assert(_PyType_CAST(type)->tp_new == zip_new);
     /* Make sure the type object is immutable: the generated
      * vectorcall doesn't deal e.g. with users reassigning __init__. */
     assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
-    return zip_new_helper(_PyType_CAST(type), args, nargs,
-        kwnames ? PyTuple_GET_SIZE(kwnames) : 0,
-        NULL, kwnames);
+    return zip_new_helper(_PyType_CAST(type), args, nargsf,
+        kwnames, NULL, NULL);
 }
-/*[clinic end generated code: output=26ee4ad6d2521b8a input=a9049054013a1b77]*/
+/*[clinic end generated code: output=816526f13c1294df input=a9049054013a1b77]*/
