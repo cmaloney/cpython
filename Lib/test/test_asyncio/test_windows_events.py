@@ -383,6 +383,80 @@ class ProactorTests(WindowsEventsTestCase):
         self.assertTrue(fut.done())
         self.assertEqual(fut.result(), b'data')
 
+    def test_get_queued_completion_status_ex(self):
+        proactor = self.loop._proactor
+        port = proactor._iocp
+        # Any address can be posted: it must not be dereferenced.
+        for i in range(1, 4):
+            _overlapped.PostQueuedCompletionStatus(port, 10 * i, i, 100 * i)
+        get = _overlapped.GetQueuedCompletionStatusEx
+        statuses = []
+        self.assertEqual(get(port, 0, 2, statuses), 2)
+        self.assertEqual(get(port, 0, 100, statuses), 1)
+        self.assertEqual(get(port, 0, 1, statuses), 0)
+        self.assertEqual(statuses,
+                         [(0, 10, 1, 100), (0, 20, 2, 200), (0, 30, 3, 300)])
+        self.assertRaises(ValueError, get, port, 0, -1, statuses)
+
+        # err is set as by GetQueuedCompletionStatus()
+        a, b = socket.socketpair()
+        self.addCleanup(a.close)
+        self.addCleanup(b.close)
+        fut = proactor.recv(a, 100)
+        address = fut._ov.address
+        fut.cancel()
+        statuses = []
+        get(port, int(support.SHORT_TIMEOUT * 1000), 1, statuses)
+        self.assertEqual(statuses, [(_overlapped.ERROR_OPERATION_ABORTED, 0,
+                                     0, address)])
+        proactor._process_completion_status(statuses[0])
+
+    def test_poll_full_batch(self):
+        proactor = self.loop._proactor
+        post = _overlapped.PostQueuedCompletionStatus
+        for address in range(1, windows_events._POLL_BATCH + 2):
+            post(proactor._iocp, 0, 0, address)
+        proactor._poll(0)
+        get = _overlapped.GetQueuedCompletionStatusEx
+        self.assertEqual(get(proactor._iocp, 0, 1, []), 0)
+
+    def test_poll_interrupted(self):
+        proactor = self.loop._proactor
+        a, b = socket.socketpair()
+        self.addCleanup(a.close)
+        self.addCleanup(b.close)
+        fut = proactor.recv(a, 100)
+
+        # A status left over for an address now used by a pending operation
+        proactor._statuses.append((0, 0, 0, fut._ov.address))
+        proactor._poll(0)
+        self.assertFalse(fut.done())
+
+        # A completion dequeued by an interrupted _poll()
+        b.send(b'data')
+        _overlapped.GetQueuedCompletionStatusEx(
+            proactor._iocp, int(support.SHORT_TIMEOUT * 1000), 1,
+            proactor._statuses)
+        proactor._poll(0)
+        self.assertEqual(fut.result(), b'data')
+
+    def test_poll_callback_raises(self):
+        # KeyboardInterrupt escapes and the completion is retried; any
+        # other error fails the future.
+        proactor = self.loop._proactor
+        a, b = socket.socketpair()
+        self.addCleanup(a.close)
+        self.addCleanup(b.close)
+        fut = proactor.recv(a, 100)
+        f, ov, obj, callback = proactor._cache[fut._ov.address]
+        callback = mock.Mock(side_effect=[KeyboardInterrupt, ValueError])
+        proactor._cache[fut._ov.address] = f, ov, obj, callback
+        b.send(b'data')
+        with self.assertRaises(KeyboardInterrupt):
+            proactor._poll(support.SHORT_TIMEOUT)
+        proactor._poll(0)
+        self.assertRaises(ValueError, fut.result)
+        self.assertEqual(callback.call_count, 2)
 
 class ProactorPipeObjectSupportTests(unittest.TestCase):
 

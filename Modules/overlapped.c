@@ -18,6 +18,7 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <mswsock.h>
+#include <ntsecapi.h>             // LsaNtStatusToWinError
 
 #if defined(MS_WIN32) && !defined(MS_WIN64)
 #  define F_POINTER "k"
@@ -244,6 +245,27 @@ _overlapped_CreateIoCompletionPort_impl(PyObject *module, HANDLE FileHandle,
     return Py_BuildValue(F_HANDLE, ret);
 }
 
+/* Return a completion port message as an (err, transferred, key, address)
+   tuple. */
+static PyObject *
+make_completion_status(DWORD err, DWORD transferred, ULONG_PTR key,
+                       OVERLAPPED *overlapped)
+{
+    PyObject *status = PyTuple_New(4);
+    if (status == NULL) {
+        return NULL;
+    }
+    PyTuple_SET_ITEM(status, 0, PyLong_FromUnsignedLong(err));
+    PyTuple_SET_ITEM(status, 1, PyLong_FromUnsignedLong(transferred));
+    PyTuple_SET_ITEM(status, 2, PyLong_FromVoidPtr((void *)key));
+    PyTuple_SET_ITEM(status, 3, PyLong_FromVoidPtr(overlapped));
+    if (PyErr_Occurred()) {
+        Py_DECREF(status);
+        return NULL;
+    }
+    return status;
+}
+
 /*[clinic input]
 _overlapped.GetQueuedCompletionStatus
 
@@ -280,8 +302,83 @@ _overlapped_GetQueuedCompletionStatus_impl(PyObject *module,
         else
             return SetFromWindowsErr(err);
     }
-    return Py_BuildValue(F_DWORD F_DWORD F_ULONG_PTR F_POINTER,
-                         err, NumberOfBytes, CompletionKey, Overlapped);
+    return make_completion_status(err, NumberOfBytes, CompletionKey,
+                                  Overlapped);
+}
+
+/*[clinic input]
+_overlapped.GetQueuedCompletionStatusEx
+
+    port as CompletionPort: HANDLE
+    msecs as Milliseconds: DWORD
+    count as Count: DWORD
+    statuses: object(subclass_of='&PyList_Type')
+    /
+
+Get up to count messages from completion port.
+
+Wait for up to msecs milliseconds.  Append an (err, transferred,
+key, address) tuple to statuses for each message, and return the
+number of messages.
+[clinic start generated code]*/
+
+static PyObject *
+_overlapped_GetQueuedCompletionStatusEx_impl(PyObject *module,
+                                             HANDLE CompletionPort,
+                                             DWORD Milliseconds, DWORD Count,
+                                             PyObject *statuses)
+/*[clinic end generated code: output=3e26e205012a656a input=ca675c537473d5e5]*/
+{
+    OVERLAPPED_ENTRY stack_entries[64];
+    OVERLAPPED_ENTRY *entries = stack_entries;
+    ULONG removed = 0;
+    BOOL ret;
+    PyObject *result = NULL;
+
+    if (Count > Py_ARRAY_LENGTH(stack_entries)) {
+        entries = PyMem_New(OVERLAPPED_ENTRY, Count);
+        if (entries == NULL) {
+            return PyErr_NoMemory();
+        }
+    }
+
+    Py_BEGIN_ALLOW_THREADS
+    ret = GetQueuedCompletionStatusEx(CompletionPort, entries, Count,
+                                      &removed, Milliseconds, FALSE);
+    Py_END_ALLOW_THREADS
+
+    if (!ret) {
+        DWORD err = GetLastError();
+        if (err == WAIT_TIMEOUT) {
+            result = PyLong_FromLong(0);
+        }
+        else {
+            SetFromWindowsErr(err);
+        }
+        goto done;
+    }
+
+    for (ULONG i = 0; i < removed; i++) {
+        /* Internal is the NTSTATUS of the operation, as in the
+           IO_STATUS_BLOCK that GetQueuedCompletionStatus() maps to err. */
+        NTSTATUS status = (NTSTATUS)entries[i].Internal;
+        DWORD err = status >= 0 ? ERROR_SUCCESS : LsaNtStatusToWinError(status);
+        PyObject *item = make_completion_status(
+            err, entries[i].dwNumberOfBytesTransferred,
+            entries[i].lpCompletionKey, entries[i].lpOverlapped);
+        if (item == NULL || PyList_Append(statuses, item) < 0) {
+            Py_XDECREF(item);
+            goto done;
+        }
+        Py_DECREF(item);
+    }
+    result = PyLong_FromUnsignedLong(removed);
+
+done:
+    if (entries != stack_entries) {
+        PyMem_Free(entries);
+    }
+    return result;
 }
 
 /*[clinic input]
@@ -2018,6 +2115,7 @@ static PyType_Spec overlapped_type_spec = {
 static PyMethodDef overlapped_functions[] = {
     _OVERLAPPED_CREATEIOCOMPLETIONPORT_METHODDEF
     _OVERLAPPED_GETQUEUEDCOMPLETIONSTATUS_METHODDEF
+    _OVERLAPPED_GETQUEUEDCOMPLETIONSTATUSEX_METHODDEF
     _OVERLAPPED_POSTQUEUEDCOMPLETIONSTATUS_METHODDEF
     _OVERLAPPED_FORMATMESSAGE_METHODDEF
     _OVERLAPPED_BINDLOCAL_METHODDEF

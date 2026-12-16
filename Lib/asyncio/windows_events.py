@@ -36,6 +36,8 @@ INFINITE = _winapi.INFINITE
 ERROR_CONNECTION_REFUSED = 1225
 ERROR_CONNECTION_ABORTED = 1236
 
+_POLL_BATCH = 64
+
 # Initial delay in seconds for connect_pipe() before retrying to connect
 CONNECT_PIPE_INIT_DELAY = 0.001
 
@@ -399,21 +401,21 @@ class IocpProactor:
 
     def __init__(self, concurrency=INFINITE):
         self._loop = None
-        self._results = []
         self._iocp = _overlapped.CreateIoCompletionPort(
             _overlapped.INVALID_HANDLE_VALUE, NULL, 0, concurrency)
         self._cache = {}
         self._registered = weakref.WeakSet()
         self._unregistered = []
         self._stopped_serving = weakref.WeakSet()
+        # Removed once processed, so an interrupted _poll() loses none
+        self._statuses = []
 
     def _check_closed(self):
         if self._iocp is None:
             raise RuntimeError('IocpProactor is closed')
 
     def __repr__(self):
-        info = ['overlapped#=%s' % len(self._cache),
-                'result#=%s' % len(self._results)]
+        info = ['overlapped#=%s' % len(self._cache)]
         if self._iocp is None:
             info.append('closed')
         return '<%s %s>' % (self.__class__.__name__, " ".join(info))
@@ -422,15 +424,8 @@ class IocpProactor:
         self._loop = loop
 
     def select(self, timeout=None):
-        if not self._results:
-            self._poll(timeout)
-        tmp = self._results
-        self._results = []
-        try:
-            return tmp
-        finally:
-            # Needed to break cycles when an exception occurs.
-            tmp = None
+        self._poll(timeout)
+        return []
 
     def _result(self, value):
         fut = self._loop.create_future()
@@ -754,7 +749,7 @@ class IocpProactor:
         """
         err, transferred, key, address = status
         try:
-            f, ov, obj, callback = self._cache.pop(address)
+            f, ov, obj, callback = self._cache[address]
         except KeyError:
             if self._loop.get_debug():
                 self._loop.call_exception_handler({
@@ -775,16 +770,17 @@ class IocpProactor:
         # Don't call the callback if _register() already read the result or
         # if the overlapped has been cancelled
         elif not f.done():
+            # An error that escaped would be raised again by every _poll()
             try:
                 value = callback(transferred, key, ov)
-            except OSError as e:
+            except Exception as e:
                 f.set_exception(e)
-                self._results.append(f)
             else:
                 f.set_result(value)
-                self._results.append(f)
             finally:
                 f = None
+        # Only once settled, so an interrupted call can be retried
+        self._cache.pop(address, None)
 
     def _poll(self, timeout=None):
         if timeout is None:
@@ -798,14 +794,31 @@ class IocpProactor:
             if ms >= INFINITE:
                 raise ValueError("timeout too big")
 
+        statuses = self._statuses
+        if statuses:
+            # Left by an interrupted _poll(), which may have processed the
+            # first: skip it if it was, even if a new operation reused its
+            # address
+            entry = self._cache.get(statuses[0][3])
+            if entry is None or entry[1].pending:
+                del statuses[0]
+            ms = 0
         while True:
-            status = _overlapped.GetQueuedCompletionStatus(self._iocp, ms)
-            if status is None:
-                break
+            more = _overlapped.GetQueuedCompletionStatusEx(
+                self._iocp, ms, _POLL_BATCH, statuses) == _POLL_BATCH
             ms = 0
 
-            # gh-154971: split out so custom event loops can call it directly
-            self._process_completion_status(status)
+            n = 0
+            try:
+                for status in statuses:
+                    # gh-154971: split out so custom event loops can call it
+                    # directly
+                    self._process_completion_status(status)
+                    n += 1
+            finally:
+                del statuses[:n]
+            if not more:
+                break
 
         # Remove unregistered futures
         for ov in self._unregistered:
@@ -859,8 +872,6 @@ class IocpProactor:
 
             # handle a few events, or timeout
             self._poll(msg_update)
-
-        self._results = []
 
         _winapi.CloseHandle(self._iocp)
         self._iocp = None

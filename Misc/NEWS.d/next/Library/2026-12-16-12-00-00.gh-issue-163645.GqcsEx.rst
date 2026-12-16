@@ -1,0 +1,3 @@
+Fix :class:`asyncio.ProactorEventLoop` losing I/O completions when interrupted,
+for example by :exc:`KeyboardInterrupt`, which made closing the loop hang. The
+loop is also faster: it now handles up to 64 I/O completions per system call.

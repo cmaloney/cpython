@@ -96,6 +96,58 @@ exit:
     return return_value;
 }
 
+PyDoc_STRVAR(_overlapped_GetQueuedCompletionStatusEx__doc__,
+"GetQueuedCompletionStatusEx($module, port, msecs, count, statuses, /)\n"
+"--\n"
+"\n"
+"Get up to count messages from completion port.\n"
+"\n"
+"Wait for up to msecs milliseconds.  Append an (err, transferred,\n"
+"key, address) tuple to statuses for each message, and return the\n"
+"number of messages.");
+
+#define _OVERLAPPED_GETQUEUEDCOMPLETIONSTATUSEX_METHODDEF    \
+    {"GetQueuedCompletionStatusEx", _PyCFunction_CAST(_overlapped_GetQueuedCompletionStatusEx), METH_FASTCALL, _overlapped_GetQueuedCompletionStatusEx__doc__},
+
+static PyObject *
+_overlapped_GetQueuedCompletionStatusEx_impl(PyObject *module,
+                                             HANDLE CompletionPort,
+                                             DWORD Milliseconds, DWORD Count,
+                                             PyObject *statuses);
+
+static PyObject *
+_overlapped_GetQueuedCompletionStatusEx(PyObject *module, PyObject *const *args, Py_ssize_t nargs)
+{
+    PyObject *return_value = NULL;
+    HANDLE CompletionPort;
+    DWORD Milliseconds;
+    DWORD Count;
+    PyObject *statuses;
+
+    if (!_PyArg_CheckPositional("GetQueuedCompletionStatusEx", nargs, 4, 4)) {
+        goto exit;
+    }
+    CompletionPort = PyLong_AsVoidPtr(args[0]);
+    if (!CompletionPort && PyErr_Occurred()) {
+        goto exit;
+    }
+    if (!_PyLong_UnsignedLong_Converter(args[1], &Milliseconds)) {
+        goto exit;
+    }
+    if (!_PyLong_UnsignedLong_Converter(args[2], &Count)) {
+        goto exit;
+    }
+    if (!PyList_Check(args[3])) {
+        _PyArg_BadArgument("GetQueuedCompletionStatusEx", "argument 4", "list", args[3]);
+        goto exit;
+    }
+    statuses = args[3];
+    return_value = _overlapped_GetQueuedCompletionStatusEx_impl(module, CompletionPort, Milliseconds, Count, statuses);
+
+exit:
+    return return_value;
+}
+
 PyDoc_STRVAR(_overlapped_PostQueuedCompletionStatus__doc__,
 "PostQueuedCompletionStatus($module, port, bytes, key, address, /)\n"
 "--\n"
@@ -1243,4 +1295,4 @@ exit:
 
     return return_value;
 }
-/*[clinic end generated code: output=0ecaf45a09539599 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=cf09db061d32abf1 input=a9049054013a1b77]*/
