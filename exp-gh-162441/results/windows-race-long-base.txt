@@ -1,0 +1,80 @@
+--- run 1
+3.16.0a3+dev (remotes/origin/HEAD-dirty:60d0167bd7c, Dec 16 2026, 13:07:31) [MSC v.1944 64 bit (AMD64)]
+lengths 300 3000
+1014309 getcwd() calls, 767 wrong results, 0 errors
+first wrong: (3001, 'C:\\Users\\USER\\AppData\\Local\\Temp\\tmpk') lengths seen: [3001]
+FAIL
+exit code 0
+--- run 2
+3.16.0a3+dev (remotes/origin/HEAD-dirty:60d0167bd7c, Dec 16 2026, 13:07:31) [MSC v.1944 64 bit (AMD64)]
+lengths 300 3000
+1007701 getcwd() calls, 718 wrong results, 0 errors
+first wrong: (3001, 'C:\\Users\\USER\\AppData\\Local\\Temp\\tmp4') lengths seen: [3001]
+FAIL
+exit code 0
+--- run 3
+3.16.0a3+dev (remotes/origin/HEAD-dirty:60d0167bd7c, Dec 16 2026, 13:07:31) [MSC v.1944 64 bit (AMD64)]
+lengths 300 3000
+960491 getcwd() calls, 610 wrong results, 0 errors
+first wrong: (3001, 'C:\\Users\\USER\\AppData\\Local\\Temp\\tmp_') lengths seen: [3001]
+FAIL
+exit code 0
+--- run 4
+3.16.0a3+dev (remotes/origin/HEAD-dirty:60d0167bd7c, Dec 16 2026, 13:07:31) [MSC v.1944 64 bit (AMD64)]
+lengths 300 3000
+1084513 getcwd() calls, 759 wrong results, 0 errors
+first wrong: (3001, 'C:\\Users\\USER\\AppData\\Local\\Temp\\tmp9') lengths seen: [3001]
+FAIL
+exit code 0
+--- run 5
+3.16.0a3+dev (remotes/origin/HEAD-dirty:60d0167bd7c, Dec 16 2026, 13:07:31) [MSC v.1944 64 bit (AMD64)]
+lengths 300 3000
+1004698 getcwd() calls, 596 wrong results, 0 errors
+first wrong: (3001, 'C:\\Users\\USER\\AppData\\Local\\Temp\\tmpc') lengths seen: [3001]
+FAIL
+exit code 0
+--- run 6
+3.16.0a3+dev (remotes/origin/HEAD-dirty:60d0167bd7c, Dec 16 2026, 13:07:31) [MSC v.1944 64 bit (AMD64)]
+lengths 300 3000
+1074279 getcwd() calls, 773 wrong results, 0 errors
+first wrong: (3001, 'C:\\Users\\USER\\AppData\\Local\\Temp\\tmpp') lengths seen: [3001]
+FAIL
+exit code 0
+--- run 7
+3.16.0a3+dev (remotes/origin/HEAD-dirty:60d0167bd7c, Dec 16 2026, 13:07:31) [MSC v.1944 64 bit (AMD64)]
+lengths 300 3000
+1048136 getcwd() calls, 690 wrong results, 0 errors
+first wrong: (3001, 'C:\\Users\\USER\\AppData\\Local\\Temp\\tmpb') lengths seen: [3001]
+FAIL
+exit code 0
+--- run 8
+3.16.0a3+dev (remotes/origin/HEAD-dirty:60d0167bd7c, Dec 16 2026, 13:07:31) [MSC v.1944 64 bit (AMD64)]
+lengths 300 3000
+1036448 getcwd() calls, 746 wrong results, 0 errors
+first wrong: (3001, 'C:\\Users\\USER\\AppData\\Local\\Temp\\tmpj') lengths seen: [3001]
+FAIL
+exit code 0
+--- run 9 (-X faulthandler)
+3.16.0a3+dev (remotes/origin/HEAD-dirty:60d0167bd7c, Dec 16 2026, 13:07:31) [MSC v.1944 64 bit (AMD64)]
+lengths 300 3000
+1119133 getcwd() calls, 794 wrong results, 0 errors
+first wrong: (3001, '쐰\uf80aȪ\x00\ued80\uf7c3Ȫ\x00\\USER\\AppData\\Local\\Temp\\tmp7') lengths seen: [3001]
+FAIL
+
+exit code 0
+--- run 10 (-X faulthandler)
+3.16.0a3+dev (remotes/origin/HEAD-dirty:60d0167bd7c, Dec 16 2026, 13:07:31) [MSC v.1944 64 bit (AMD64)]
+lengths 300 3000
+1057794 getcwd() calls, 739 wrong results, 0 errors
+first wrong: (3001, 'C:\\Users\\USER\\AppData\\Local\\Temp\\tmp9') lengths seen: [3001]
+FAIL
+
+exit code 0
+--- run 11 (-X faulthandler)
+3.16.0a3+dev (remotes/origin/HEAD-dirty:60d0167bd7c, Dec 16 2026, 13:07:31) [MSC v.1944 64 bit (AMD64)]
+lengths 300 3000
+1074696 getcwd() calls, 771 wrong results, 0 errors
+first wrong: (3001, 'C:\\Users\\USER\\AppData\\Local\\Temp\\tmpj') lengths seen: [3001]
+FAIL
+
+exit code 0

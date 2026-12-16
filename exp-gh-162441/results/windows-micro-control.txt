@@ -1,0 +1,70 @@
+# Control: APIs the patch does not touch, same 181-character cwd on D:, pinned to CPU 3.
+# If they move by as much as getcwd does, the getcwd delta is code layout, not the patch.
+```
+﻿import ctypes; ctypes.windll.kernel32.SetProcessAffinityMask(ctypes.windll.kernel32.GetCurrentProcess(), 8)
+import os, sys, timeit, nt
+d = sys.argv[1]
+os.chdir(d)
+w = os.getcwd()
+stmts = {
+ "getcwd": "os.getcwd()",
+ "_getfullpathname('.')": "nt._getfullpathname('.')",
+ "_getfullpathname(w)": "nt._getfullpathname(w)",
+ "w.encode('utf-16-le').decode('utf-16-le')": "b.decode('utf-16-le')",
+ "len(w)": "len(w)",
+}
+b = w.encode('utf-16-le')
+for name, s in stmts.items():
+    t = timeit.Timer(s, globals={"os": os, "nt": nt, "w": w, "b": b})
+    n, _ = t.autorange(); n *= 2
+    print(f"{name:45} {min(t.repeat(7, n))/n*1e9:8.1f} ns")
+
+```
+﻿== base (release) round 1
+getcwd                                           529.1 ns
+_getfullpathname('.')                           1277.2 ns
+_getfullpathname(w)                             1370.7 ns
+w.encode('utf-16-le').decode('utf-16-le')       1083.4 ns
+len(w)                                            65.6 ns
+== new (release) round 1
+getcwd                                           707.5 ns
+_getfullpathname('.')                           1441.9 ns
+_getfullpathname(w)                             1566.1 ns
+w.encode('utf-16-le').decode('utf-16-le')       1126.2 ns
+len(w)                                            55.3 ns
+== base (release) round 2
+getcwd                                           533.7 ns
+_getfullpathname('.')                           1259.8 ns
+_getfullpathname(w)                             1349.1 ns
+w.encode('utf-16-le').decode('utf-16-le')       1066.7 ns
+len(w)                                            65.6 ns
+== new (release) round 2
+getcwd                                           716.0 ns
+_getfullpathname('.')                           1447.3 ns
+_getfullpathname(w)                             1574.6 ns
+w.encode('utf-16-le').decode('utf-16-le')       1167.8 ns
+len(w)                                            59.2 ns
+== base (pgo) round 1
+getcwd                                           449.8 ns
+_getfullpathname('.')                           1175.6 ns
+_getfullpathname(w)                             1321.8 ns
+w.encode('utf-16-le').decode('utf-16-le')        697.2 ns
+len(w)                                            44.0 ns
+== new (pgo) round 1
+getcwd                                           488.1 ns
+_getfullpathname('.')                           1211.7 ns
+_getfullpathname(w)                             1353.3 ns
+w.encode('utf-16-le').decode('utf-16-le')        717.8 ns
+len(w)                                            39.2 ns
+== base (pgo) round 2
+getcwd                                           450.7 ns
+_getfullpathname('.')                           1182.9 ns
+_getfullpathname(w)                             1311.0 ns
+w.encode('utf-16-le').decode('utf-16-le')        711.7 ns
+len(w)                                            42.2 ns
+== new (pgo) round 2
+getcwd                                           485.5 ns
+_getfullpathname('.')                           1214.9 ns
+_getfullpathname(w)                             1346.8 ns
+w.encode('utf-16-le').decode('utf-16-le')        752.0 ns
+len(w)                                            44.3 ns

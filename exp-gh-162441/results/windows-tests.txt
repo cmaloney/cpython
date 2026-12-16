@@ -1,0 +1,220 @@
+# python_d.exe (fix, debug), LongPathsEnabled=1
+# python_d.exe -m test test_os test_cmd_line_script test_embed test_import test_posixpath test_ntpath test_genericpath test_site test_pathlib test_shutil test_tempfile test_runpy test_cmd_line -j0
+﻿Using random seed: 1723606247
+0:00:00 mem:   35.9 MiB Run 15 tests in parallel using 6 worker processes
+0:00:06 load avg: 21.40 mem:  228.7 MiB [ 1/15] test_os.test_posix passed
+0:00:12 load avg: 21.62 mem:  237.1 MiB [ 2/15] test_os.test_windows passed
+0:00:13 load avg: 21.62 mem:  222.7 MiB [ 3/15] test_posixpath passed
+0:00:16 load avg: 21.80 mem:  238.0 MiB [ 4/15] test_genericpath passed
+0:00:19 load avg: 22.10 mem:  231.3 MiB [ 5/15] test_ntpath passed
+0:00:37 load avg: 22.17 mem:  258.9 MiB [ 6/15] test_site passed -- running (4): test_os.test_os (37.4 sec), test_cmd_line_script (37.4 sec), test_embed (37.4 sec), test_import (37.4 sec)
+In D:\projects\python\cpython-162441-new\build\test_python_9040Ã¦\@test_9040_tmpÃ¦.pth: D:\projects\python\cpython-162441-new\build\test_python_9040Ã¦\__bad does not exist; skipping sys.path append
+In D:\projects\python\cpython-162441-new\build\test_python_9040Ã¦\@test_9040_tmpÃ¦.pth: D:\projects\python\cpython-162441-new\build\test_python_9040Ã¦\__bad does not exist; skipping sys.path append
+In D:\projects\python\cpython-162441-new\build\test_python_9040Ã¦\@test_9040_tmpÃ¦.pth: D:\projects\python\cpython-162441-new\build\test_python_9040Ã¦\__bad does not exist; skipping sys.path append
+0:00:46 load avg: 22.51 mem:  255.9 MiB [ 7/15/1] test_os.test_os failed (1 failure) (46.4 sec) -- running (3): test_cmd_line_script (46.4 sec), test_embed (46.4 sec), test_import (46.4 sec)
+test test_os.test_os failed -- Traceback (most recent call last):
+  File "D:\projects\python\cpython-162441-new\Lib\test\test_os\test_os.py", line 3391, in test_device_encoding
+    self.assertIsNotNone(encoding)
+    ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^
+AssertionError: unexpectedly None
+0:00:54 load avg: 23.22 mem:  283.4 MiB [ 8/15/2] test_cmd_line_script failed (1 error) (54.1 sec) -- running (3): test_pathlib (34.3 sec), test_embed (54.1 sec), test_import (54.1 sec)
+test test_cmd_line_script failed -- Traceback (most recent call last):
+  File "D:\projects\python\cpython-162441-new\Lib\test\test_cmd_line_script.py", line 492, in test_dash_m_long_cwd
+    rc, out, err = assert_python_ok('-m', 'other', *example_args,
+                   ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                                    __isolated=False)
+                                    ^^^^^^^^^^^^^^^^^
+  File "D:\projects\python\cpython-162441-new\Lib\test\support\script_helper.py", line 182, in assert_python_ok
+    return _assert_python(True, *args, **env_vars)
+  File "D:\projects\python\cpython-162441-new\Lib\test\support\script_helper.py", line 165, in _assert_python
+    res, cmd_line = run_python_until_end(*args, **env_vars)
+                    ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "D:\projects\python\cpython-162441-new\Lib\test\support\script_helper.py", line 150, in run_python_until_end
+    proc = subprocess.Popen(cmd_line, stdin=subprocess.PIPE,
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                         env=env, cwd=cwd)
+  File "D:\projects\python\cpython-162441-new\Lib\subprocess.py", line 1243, in __init__
+    self._execute_child(args, executable, preexec_fn, close_fds,
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                        pass_fds, cwd, env,
+                        ^^^^^^^^^^^^^^^^^^^
+    ...<5 lines>...
+                        gid, gids, uid, umask,
+                        ^^^^^^^^^^^^^^^^^^^^^^
+                        start_new_session, process_group)
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\projects\python\cpython-162441-new\Lib\subprocess.py", line 1779, in _execute_child
+    raise type(e)(e.errno, e.strerror, name, e.winerror) from None
+OSError: [WinError 87] The parameter is incorrect: 'D:\\projects\\python\\cpython-162441-new\\PCbuild\\amd64\\python_d.exe'
+0:01:00 load avg: 23.07 mem:  278.5 MiB [ 9/15/2] test_import passed (1 min) -- running (2): test_pathlib (41.0 sec), test_embed (1 min)
+Could not find platform independent libraries <prefix>
+WARN: Could not find the standard library directory! sys.prefix is set to C:\Users\USER\AppData\Local\Temp\test_python_qi21oo0r\tmpimivyjgb, is this correct?
+Could not find platform independent libraries <prefix>
+WARN: Could not find the standard library directory! sys.prefix is set to C:\Users\USER\AppData\Local\Temp\test_python_qi21oo0r\tmpimivyjgb, is this correct?
+0:01:02 load avg: 23.03 mem:  260.0 MiB [10/15/3] test_shutil failed (2 failures) -- running (2): test_pathlib (42.5 sec), test_embed (1 min 2 sec)
+test test_shutil failed -- multiple errors occurred; run in verbose mode for details
+0:01:04 load avg: 22.85 mem:  211.8 MiB [11/15/3] test_pathlib passed (44.5 sec) -- running (1): test_embed (1 min 4 sec)
+0:01:05 load avg: 22.82 mem:  173.7 MiB [12/15/3] test_tempfile passed -- running (1): test_embed (1 min 5 sec)
+minkernel\crts\ucrt\src\appcrt\lowio\write.cpp(51) : Assertion failed: (_osfile(fh) & FOPEN)
+0:01:06 load avg: 22.61 mem:  133.4 MiB [13/15/3] test_runpy passed -- running (1): test_embed (1 min 6 sec)
+0:01:31 load avg: 19.34 mem:   87.5 MiB [14/15/3] test_embed passed (1 min 31 sec) -- running (1): test_cmd_line (30.6 sec)
+0:01:48 load avg: 15.06 mem:   52.3 MiB [15/15/3] test_cmd_line passed (47.6 sec)
+
+== Tests result: FAILURE ==
+
+3 tests failed:
+    test_cmd_line_script test_os.test_os test_shutil
+
+12 tests OK.
+
+Total duration: 1 min 48 sec
+Total tests: run=3,113 failures=3 skipped=1,027
+Total test files: run=15/15 failed=3
+Result: FAILURE
+
+# python_d.exe -m test test_os test_cmd_line_script -R 3:3 -m '*getcwd*' -m '*chdir*' -m '*dash_m*'
+﻿Using random seed: 732902099
+0:00:00 mem:   34.9 MiB Run 4 tests sequentially in a single process
+0:00:00 mem:   34.9 MiB [1/4] test_os.test_os
+PCbuild\amd64\python_d.exe : beginning 6 repetitions. Showing number of leaks (. for 0 or less, X for 10 or more)
+At line:1 char:485
++ ... cratchpad'; PCbuild\amd64\python_d.exe -m test test_os test_cmd_line_ ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (beginning 6 rep...for 10 or more):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+123:456
+X91 ...
+0:00:02 mem:   47.5 MiB [1/4] test_os.test_os passed
+0:00:02 mem:   47.5 MiB [2/4] test_os.test_posix
+beginning 6 repetitions. Showing number of leaks (. for 0 or less, X for 10 or more)
+123:456
+X4. ...
+0:00:03 mem:   48.5 MiB [2/4] test_os.test_posix passed
+0:00:03 mem:   48.5 MiB [3/4] test_os.test_windows
+beginning 6 repetitions. Showing number of leaks (. for 0 or less, X for 10 or more)
+123:456
+0:00:04 mem:   48.7 MiB [3/4] test_os.test_windows ran no tests
+0:00:04 mem:   48.7 MiB [4/4] test_cmd_line_script
+beginning 6 repetitions. Showing number of leaks (. for 0 or less, X for 10 or more)
+123:456
+test test_cmd_line_script failed -- Traceback (most recent call last):
+  File "D:\projects\python\cpython-162441-new\Lib\test\test_cmd_line_script.py", line 492, in test_dash_m_long_cwd
+    rc, out, err = assert_python_ok('-m', 'other', *example_args,
+                   ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                                    __isolated=False)
+                                    ^^^^^^^^^^^^^^^^^
+  File "D:\projects\python\cpython-162441-new\Lib\test\support\script_helper.py", line 182, in assert_python_ok
+    return _assert_python(True, *args, **env_vars)
+  File "D:\projects\python\cpython-162441-new\Lib\test\support\script_helper.py", line 165, in _assert_python
+    res, cmd_line = run_python_until_end(*args, **env_vars)
+                    ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "D:\projects\python\cpython-162441-new\Lib\test\support\script_helper.py", line 150, in run_python_until_end
+    proc = subprocess.Popen(cmd_line, stdin=subprocess.PIPE,
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                         env=env, cwd=cwd)
+  File "D:\projects\python\cpython-162441-new\Lib\subprocess.py", line 1243, in __init__
+    self._execute_child(args, executable, preexec_fn, close_fds,
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                        pass_fds, cwd, env,
+                        ^^^^^^^^^^^^^^^^^^^
+    ...<5 lines>...
+                        gid, gids, uid, umask,
+                        ^^^^^^^^^^^^^^^^^^^^^^
+                        start_new_session, process_group)
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\projects\python\cpython-162441-new\Lib\subprocess.py", line 1779, in _execute_child
+    raise type(e)(e.errno, e.strerror, name, e.winerror) from None
+OSError: [WinError 87] The parameter is incorrect: 
+'D:\\projects\\python\\cpython-162441-new\\PCbuild\\amd64\\python_d.exe'
+
+0:00:08 mem:   49.8 MiB [4/4/1] test_cmd_line_script failed (1 error)
+
+== Tests result: FAILURE ==
+
+1 test run no tests:
+    test_os.test_windows
+
+1 test failed:
+    test_cmd_line_script
+
+2 tests OK.
+
+Total duration: 8.5 sec
+Total tests: run=13 (filtered)
+Total test files: run=4/4 (filtered) failed=1 run_no_tests=1
+Result: FAILURE
+
+# python_d.exe -m test test_cmd_line_script -R 3:3 -m '*dash_m*' -i test_dash_m_long_cwd
+﻿Using random seed: 3824280764
+0:00:00 mem:   35.0 MiB Run 1 test sequentially in a single process
+0:00:00 mem:   35.0 MiB [1/1] test_cmd_line_script
+PCbuild\amd64\python_d.exe : beginning 6 repetitions. Showing number of leaks (. for 0 or less, X for 10 or more)
+At line:1 char:485
++ ... cratchpad'; PCbuild\amd64\python_d.exe -m test test_cmd_line_script - ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (beginning 6 rep...for 10 or more):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+123:456
+X91 ...
+0:00:23 mem:   36.8 MiB [1/1] test_cmd_line_script passed
+
+== Tests result: SUCCESS ==
+
+1 test OK.
+
+Total duration: 23.9 sec
+Total tests: run=6 (filtered)
+Total test files: run=1/1 (filtered)
+Result: SUCCESS
+
+# python_d.exe -m test test_os -v -m 'test_getcwd*'
+﻿== CPython 3.16.0a3+dev (heads/exp/gh-162441-getcwd-windows-dirty:41af2f0dc94, Dec 16 2026, 13:04:48) [MSC v.1944 64 bit (AMD64)]
+== Windows-11-10.0.26300-SP0 little-endian
+== Python build: debug
+== cwd: D:\projects\python\cpython-162441-new\build\test_python_worker_5356æ
+== CPU count: 4
+== encodings: ansi=cp1252 oem=cp437 FS=utf-8
+== resources: all test resources are disabled, use -u option to unskip tests
+
+Using random seed: 4245134657
+0:00:00 mem:   39.8 MiB Run 3 tests sequentially in a single process
+0:00:00 mem:   39.8 MiB [1/3] test_os.test_os
+test_getcwd (test.test_os.test_os.MiscTests.test_getcwd) ... ok
+test_getcwd_long_path (test.test_os.test_os.MiscTests.test_getcwd_long_path) ... Tested current directory length: 2000
+ok
+test_getcwdb (test.test_os.test_os.MiscTests.test_getcwdb) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.050s
+
+OK
+0:00:01 mem:   47.8 MiB [1/3] test_os.test_os passed
+0:00:01 mem:   47.8 MiB [2/3] test_os.test_posix
+test_getcwd_long_pathnames (test.test_os.test_posix.PosixTester.test_getcwd_long_pathnames) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.260s
+
+OK
+0:00:01 mem:   48.8 MiB [2/3] test_os.test_posix passed
+0:00:01 mem:   48.8 MiB [3/3] test_os.test_windows
+
+----------------------------------------------------------------------
+Ran 0 tests in 0.000s
+
+NO TESTS RAN
+0:00:02 mem:   48.8 MiB [3/3] test_os.test_windows ran no tests
+
+== Tests result: SUCCESS ==
+
+1 test run no tests:
+    test_os.test_windows
+
+All 2 tests OK.
+
+Total duration: 2.2 sec
+Total tests: run=4 (filtered)
+Total test files: run=3/3 (filtered) run_no_tests=1
+Result: SUCCESS

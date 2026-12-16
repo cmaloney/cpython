@@ -1,0 +1,18 @@
+--- run 1
+3.16.0a3+dev (heads/exp/gh-162441-getcwd-windows-dirty:41af2f0dc94, Dec 16 2026, 12:59:41) [MSC v.1944 64 bit (AMD64)]
+lengths 300 3000
+507917 getcwd() calls, 0 wrong results, 0 errors
+PASS
+exit code 0
+--- run 2
+3.16.0a3+dev (heads/exp/gh-162441-getcwd-windows-dirty:41af2f0dc94, Dec 16 2026, 12:59:41) [MSC v.1944 64 bit (AMD64)]
+lengths 300 3000
+498509 getcwd() calls, 0 wrong results, 0 errors
+PASS
+exit code 0
+--- run 3
+3.16.0a3+dev (heads/exp/gh-162441-getcwd-windows-dirty:41af2f0dc94, Dec 16 2026, 12:59:41) [MSC v.1944 64 bit (AMD64)]
+lengths 300 3000
+451172 getcwd() calls, 0 wrong results, 0 errors
+PASS
+exit code 0

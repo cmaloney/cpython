@@ -1,0 +1,46 @@
+# _PyPathConfig_ComputeSysPath0() with '-m' and a 350-character cwd, called in-process
+# through PySys_SetArgvEx(1, ['-m'], updatepath=1) via ctypes, since CreateProcess
+# cannot start a child in a cwd of MAX_PATH or more. Script:
+```
+# In-process check of _PyPathConfig_ComputeSysPath0 with "-m" and a long cwd,
+# via the deprecated PySys_SetArgvEx(updatepath=1), which inserts sys.path[0].
+import ctypes, os, sys, tempfile, warnings
+with tempfile.TemporaryDirectory() as tmp:
+    p = os.path.realpath(tmp)
+    while len(p) <= 300:
+        p = os.path.join(p, 'd' * 100); os.mkdir(p)
+    old = os.getcwd(); os.chdir(p)
+    try:
+        before = list(sys.path)
+        argv = (ctypes.c_wchar_p * 1)("-m")
+        ctypes.pythonapi.PySys_SetArgvEx(1, argv, 1)
+        new0 = sys.path[0] if sys.path != before else None
+    finally:
+        os.chdir(old)
+    print("cwd len", len(p))
+    print("sys.path changed:", sys.path != before)
+    print("sys.path[0] == cwd:", new0 is not None and os.path.normcase(new0) == os.path.normcase(p),
+          "len", None if new0 is None else len(new0))
+```
+== base (release)
+cwd len 350
+sys.path changed: False
+sys.path[0] == cwd: False len None
+== new (release)
+cwd len 350
+sys.path changed: True
+sys.path[0] == cwd: True len 350
+
+# CreateProcess with a long cwd (any build, any child):
+== base
+len 350
+cwd=long -> OSError 267 The directory name is invalid
+cwd=\\?\long -> OSError 267 The directory name is invalid
+inherit -> OSError 87 The parameter is incorrect
+cmd -> OSError 267
+== new
+len 350
+cwd=long -> OSError 267 The directory name is invalid
+cwd=\\?\long -> OSError 267 The directory name is invalid
+inherit -> OSError 87 The parameter is incorrect
+cmd -> OSError 267

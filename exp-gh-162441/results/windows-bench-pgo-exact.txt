@@ -1,0 +1,48 @@
+platform: win32; directories:
+     64  D:\projects\python\bench\g7ub4qbz_\ddddddddddddddddddddddddddddd
+    128  D:\projects\python\bench\g7ub4qbz_\ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+    192  D:\projects\python\bench\g7ub4qbz_\ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+    240  D:\projects\python\bench\g7ub4qbz_\dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\dddd
+    254  D:\projects\python\bench\g7ub4qbz_\dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\dddddddddddddddddd
+    255  D:\projects\python\bench\g7ub4qbz_\dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\ddddddddddddddddddd
+    256  D:\projects\python\bench\g7ub4qbz_\dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\dddddddddddddddddddd
+    257  D:\projects\python\bench\g7ub4qbz_\dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\ddddddddddddddddddddd
+    300  D:\projects\python\bench\g7ub4qbz_\dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+   1000  D:\projects\python\bench\g7ub4qbz_\dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+base: D:\projects\python\cpython-162441-base-pgo\PCbuild\amd64\python.exe
+    3.16.0a3+dev (remotes/origin/HEAD-dirty:60d0167bd7c, Dec 16 2026, 14:26:54) [MSC v.1944 64 bit (AMD64)]
+new: D:\projects\python\cpython-162441-new-pgo\PCbuild\amd64\python.exe
+    3.16.0a3+dev (heads/exp/gh-162441-getcwd-windows-dirty:f3aa8b457cb, Dec 16 2026, 14:49:33) [MSC v.1944 64 bit (AMD64)]
+
+func       len      base       new       dnew   (ns/call, min of rounds)
+getcwd      64     329.6     321.8      -7.8 
+getcwd     128     414.1     429.6     +15.4 
+getcwd     192     477.5     513.6     +36.1 
+getcwd     240     542.3     586.5     +44.2 
+getcwd     254     542.3     608.9     +66.5 
+getcwd     255     557.6     611.3     +53.7 
+getcwd     256     689.0     933.1    +244.1 
+getcwd     257     692.0     932.8    +240.8 
+getcwd     300     736.1    1016.1    +280.0 
+getcwd    1000    1635.3    2397.2    +762.0 
+getcwdb     64     383.5     382.8      -0.7 
+getcwdb    128     445.4     469.2     +23.8 
+getcwdb    192     527.9     567.2     +39.3 
+getcwdb    240     582.4     633.0     +50.7 
+getcwdb    254     588.4     645.2     +56.8 
+getcwdb    255     593.8     660.6     +66.8 
+getcwdb    256     735.0     958.4    +223.4 
+getcwdb    257     739.4     985.4    +246.0 
+getcwdb    300     794.7    1068.5    +273.9 
+getcwdb   1000    1780.6    2521.7    +741.1 
+chdir       64   19782.3   20639.0    +856.7 
+chdir      128   21144.6   21550.9    +406.3 
+chdir      192   21661.3   21831.7    +170.3 
+chdir      240   21986.3   22378.7    +392.4 
+chdir      254   21456.5   21749.9    +293.3 
+chdir      255   21468.6   21842.5    +373.9 
+chdir      256   21536.4   21822.6    +286.2 
+chdir      257   21481.9   21851.0    +369.0 
+chdir      300   23065.6   22991.2     -74.4 
+chdir     1000   29713.5   29670.8     -42.7 
+

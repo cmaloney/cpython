@@ -1,0 +1,21 @@
+3.16.0a3+dev (heads/exp/gh-162441-getcwd-windows-dirty:41af2f0dc94, Dec 16 2026, 12:59:41) [MSC v.1944 64 bit (AMD64)]
+platform win32, stack buffer 256
+PASS  boundary 254 (buf 256)       len 254
+PASS  boundary 255 (buf 256)       len 255
+PASS  boundary 256 (buf 256)       len 256
+PASS  boundary 257 (buf 256)       len 257
+PASS  boundary 259 (buf 256)       len 259
+PASS  boundary 260 (buf 256)       len 260
+PASS  boundary 261 (buf 256)       len 261
+PASS  boundary 511 (buf 256)       len 511
+PASS  boundary 512 (buf 256)       len 512
+PASS  boundary 513 (buf 256)       len 513
+PASS  boundary 5000 (buf 256)      len 5000
+SKIP  deleted                      Windows cannot remove the cwd
+PASS  chdir-env 100                =C: len 100
+PASS  chdir-env 300                =C: len 300
+PASS  race (short 47/long 306)     207577 getcwd() calls
+PASS  deep 30000                   len 30000
+      deep getcwdb() time          0.000 s (getcwd+getcwdb 0.001 s)
+
+15 passed, 0 failed, 1 skipped

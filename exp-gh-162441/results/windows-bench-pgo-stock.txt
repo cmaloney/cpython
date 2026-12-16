@@ -1,0 +1,40 @@
+platform: win32; directories:
+      3  C:\
+     17  C:\Windows\WinSxS
+     32  C:\Windows\System32\drivers\UMDF
+     64  C:\Windows\System32\migwiz\dlmanifests\Microsoft-Windows-ADFS-DL
+     96  C:\Windows\System32\DriverStore\FileRepository\c_magneticstripereader.inf_amd64_88f511c5400ee4f8
+    128  C:\Windows\WinSxS\amd64_microsoft-edge-webview_31bf3856ad364e35_10.0.26100.10248_none_db3c565a381330be\Trust Protection Lists\Mu
+    192  C:\Windows\WinSxS\Temp\InFlight\2b45e4982b37dd0172100000e015201c\amd64_userexperience-desktop_31bf3856ad364e35_10.0.26100.8246_none_c830f1331a3d9e8d\CBS\Cortana.UI\cache\SVLocal\DesktopDefault
+    227  C:\Windows\WinSxS\Temp\InFlight\39180df92ad8dc01870500008c264c29\amd64_userexperience-sxs_31bf3856ad364e35_10.0.26100.6899_none_41ad50e0729c667d\54792954.Filons\FileExplorerExtensions\Assets\images\contrast-standard\theme-light
+base: D:\projects\python\cpython-162441-base-pgo\PCbuild\amd64\python.exe
+    3.16.0a3+dev (remotes/origin/HEAD-dirty:60d0167bd7c, Dec 16 2026, 14:26:54) [MSC v.1944 64 bit (AMD64)]
+new: D:\projects\python\cpython-162441-new-pgo\PCbuild\amd64\python.exe
+    3.16.0a3+dev (heads/exp/gh-162441-getcwd-windows-dirty:f3aa8b457cb, Dec 16 2026, 14:49:33) [MSC v.1944 64 bit (AMD64)]
+
+func       len      base       new       dnew   (ns/call, min of rounds)
+getcwd       3     253.9     248.7      -5.2 
+getcwd      17     278.8     263.1     -15.7 
+getcwd      32     292.4     288.9      -3.5 
+getcwd      64     332.3     326.1      -6.3 
+getcwd      96     358.2     374.1     +15.9 
+getcwd     128     409.0     431.0     +22.0 
+getcwd     192     480.2     532.5     +52.2 
+getcwd     227     501.9     571.0     +69.2 
+getcwdb      3     298.7     294.8      -3.9 
+getcwdb     17     319.3     309.1     -10.2 
+getcwdb     32     338.3     334.2      -4.1 
+getcwdb     64     377.2     383.8      +6.6 
+getcwdb     96     405.4     418.2     +12.8 
+getcwdb    128     451.7     475.6     +23.9 
+getcwdb    192     529.4     547.7     +18.4 
+getcwdb    227     563.2     604.0     +40.8 
+chdir        3   58065.5   58594.5    +529.1 
+chdir       17   58754.8   59606.6    +851.8 
+chdir       32   59400.9   60170.0    +769.1 
+chdir       64   59843.4   60579.1    +735.7 
+chdir       96   60591.4   61280.0    +688.5 
+chdir      128   62349.0   62999.3    +650.3 
+chdir      192   63519.4   64066.8    +547.4 
+chdir      227   63585.4   64549.4    +964.0 
+
