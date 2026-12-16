@@ -15,6 +15,7 @@ Lengths past MAX_PATH need long path support on Windows.
 """
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 
@@ -48,6 +49,19 @@ def make_dirs(base, targets):
     return result
 
 
+def run_timeit(python, cwd, stmt):
+    """Like bench_getcwd.run_timeit(), but the child changes to `cwd` itself:
+    on Windows, CreateProcess() refuses a current directory of MAX_PATH
+    (260) characters or more, even with long path support."""
+    driver = ("import os as _os, sys as _sys\n"
+              "_os.chdir(_sys.argv.pop(2))\n" + bench_getcwd.DRIVER)
+    out = subprocess.run([python, "-c", driver, stmt, cwd],
+                         capture_output=True, text=True)
+    if out.returncode:
+        sys.exit(f"{python} failed in {cwd!r}:\n{out.stderr}")
+    return float(out.stdout)
+
+
 def main():
     root = None
     argv = sys.argv[1:]
@@ -71,6 +85,7 @@ def main():
             return result
 
         bench_getcwd.discover = discover
+        bench_getcwd.run_timeit = run_timeit
         sys.argv[1:] = argv
         bench_getcwd.main()
     finally:
