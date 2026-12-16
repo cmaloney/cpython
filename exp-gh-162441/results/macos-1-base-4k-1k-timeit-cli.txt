@@ -1,0 +1,33 @@
+directories:
+      1  /
+      8  /usr/bin
+     16  /usr/libexec/fax
+     32  /usr/libexec/GKCentralCache.momd
+     64  /usr/libexec/TrustKitResources/spam_decisioning_logicgraph/264.0
+     96  /System/Library/Image Capture/Automatic Tasks/Build Web Page.app/Contents/Resources/es_419.lproj
+    128  /System/Library/Assistant/FlowDelegatePlugins/InformationFlowPlugin.bundle/Contents/Resources/Templates/metadata/leagueName.dtag
+    192  /System/Library/Assistant/FlowDelegatePlugins/SocialConversationFlowDelegatePlugin.bundle/Contents/Resources/Templates/dialog/SocialConversation.catfamily/buttonKnockKnockJoke_replayPrompt.cat
+    256  /System/Library/Templates/Data/System/Library/AssetsV2/PreinstalledAssetsV2/RequiredByOs/com_apple_MobileAsset_GameController_DB1/072969b2132c852e99d8c3243d76d87545047037.asset/AssetData/GameControllers-SDL.bundle/Personalities/v6421/p64/r1/Flydigi_Vader_2
+    332  /System/Library/AssetsV2/com_apple_MobileAsset_UAF_Photos_SpatialPhotosRelive/purpose_auto/891a24e810ed6f7c74ed93dc466235ef8fe1138b.asset/.AssetData/2025_05_29_joint_predictor_tec8avnu99_100000_full_palette_ijeevr9tj2_compression_config_4.0_bpw_einsum_unroll_clamp_5000.mlmodelc/model.specialization.bundle/H15G.bundle/main/main_ane
+loadavg: { 16.16 8.56 7.41 }
+func       len      base  branch4k  branch1k  Δbranch4k  Δbranch1k   (ns/call, min of rounds)
+getcwd       1    4180.0    4190.0    4190.0     +10.0      +10.0 
+getcwd       8    4420.0    4440.0    4470.0     +20.0      +50.0 
+getcwd      16    4620.0    4620.0    4610.0      +0.0      -10.0 
+getcwd      32    4780.0    4780.0    4790.0      +0.0      +10.0 
+getcwd      64    5190.0    5190.0    5150.0      +0.0      -40.0 
+getcwd      96    5610.0    5620.0    5610.0     +10.0       +0.0 
+getcwd     128    6010.0    5990.0    6010.0     -20.0       +0.0 
+getcwd     192    6640.0    6640.0    6650.0      +0.0      +10.0 
+getcwd     256    7760.0    7740.0    7750.0     -20.0      -10.0 
+getcwd     332   13900.0   13900.0   13900.0      +0.0       +0.0 
+getcwdb      1    4140.0    4170.0    4120.0     +30.0      -20.0 
+getcwdb      8    4420.0    4460.0    4470.0     +40.0      +50.0 
+getcwdb     16    4640.0    4700.0    4730.0     +60.0      +90.0 
+getcwdb     32    4740.0    4850.0    4780.0    +110.0      +40.0 
+getcwdb     64    5210.0    5350.0    5330.0    +140.0     +120.0 
+getcwdb     96    5630.0    5700.0    5690.0     +70.0      +60.0 
+getcwdb    128    6030.0    6060.0    6050.0     +30.0      +20.0 
+getcwdb    192    6660.0    6700.0    6690.0     +40.0      +30.0 
+getcwdb    256    7990.0    8010.0    7780.0     +20.0     -210.0 
+getcwdb    332   14000.0   14000.0   14000.0      +0.0       +0.0 
