@@ -1,0 +1,118 @@
+$ ./python -m test test_os test_cmd_line_script test_embed test_import test_posixpath test_ntpath test_genericpath test_site test_pathlib test_shutil test_tempfile test_runpy test_cmd_line -j0
+Using random seed: 1581425342
+0:00:00 load avg: 13.62 mem:   28.6 MiB Run 15 tests in parallel using 15 worker processes
+0:00:00 load avg: 13.62 mem:  303.6 MiB [ 1/15] test_genericpath passed
+0:00:00 load avg: 13.62 mem:  312.7 MiB [ 2/15] test_os.test_windows skipped
+test_os.test_windows skipped -- Win32 specific tests
+0:00:00 load avg: 13.62 mem:  279.6 MiB [ 3/15] test_posixpath passed
+0:00:00 load avg: 13.62 mem:  279.8 MiB [ 4/15] test_ntpath passed
+0:00:01 load avg: 15.41 mem:  302.2 MiB [ 5/15] test_shutil passed
+0:00:02 load avg: 15.41 mem:  283.1 MiB [ 6/15] test_tempfile passed
+0:00:02 load avg: 15.41 mem:  225.9 MiB [ 7/15] test_site passed
+In <root>/build-gh162441-dbg/build/test_python_59722æ/@test_59722_tmpæ.pth: <root>/build-gh162441-dbg/build/test_python_59722æ/__bad does not exist; skipping sys.path append
+In <root>/build-gh162441-dbg/build/test_python_59722æ/@test_59722_tmpæ.pth: <root>/build-gh162441-dbg/build/test_python_59722æ/__bad does not exist; skipping sys.path append
+In <root>/build-gh162441-dbg/build/test_python_59722æ/@test_59722_tmpæ.pth: <root>/build-gh162441-dbg/build/test_python_59722æ/__bad does not exist; skipping sys.path append
+0:00:02 load avg: 15.41 mem:  185.0 MiB [ 8/15] test_runpy passed
+0:00:03 load avg: 15.41 mem:  179.8 MiB [ 9/15] test_os.test_posix passed
+0:00:04 load avg: 15.41 mem:  145.4 MiB [10/15] test_pathlib passed
+0:00:07 load avg: 16.66 mem:  136.3 MiB [11/15] test_cmd_line_script passed
+0:00:08 load avg: 16.66 mem:  103.1 MiB [12/15] test_import passed
+0:00:13 load avg: 17.17 mem:  256.5 MiB [13/15] test_embed passed
+0:00:15 load avg: 17.17 mem:   58.4 MiB [14/15] test_cmd_line passed
+0:00:16 load avg: 17.95 mem:   33.7 MiB [15/15] test_os.test_os passed
+
+== Tests result: SUCCESS ==
+
+1 test expected to be skipped (not listed)
+
+14 tests OK.
+
+Total duration: 16.9 sec
+Total tests: run=3,077 skipped=589
+Total test files: run=15/15 skipped=1
+Result: SUCCESS
+
+[exit 0]
+
+$ ./python -m test test_os test_cmd_line_script -R 3:3 -m *getcwd* -m *chdir* -m *dash_m*
+Using random seed: 1387384122
+0:00:00 load avg: 17.95 mem:   23.6 MiB Run 4 tests sequentially in a single process
+0:00:00 load avg: 17.95 mem:   23.6 MiB [1/4] test_os.test_os
+beginning 6 repetitions. Showing number of leaks (. for 0 or less, X for 10 or more)
+123:456
+X41 ...
+0:00:00 load avg: 17.95 mem:   31.4 MiB [1/4] test_os.test_os passed
+0:00:00 load avg: 17.95 mem:   31.4 MiB [2/4] test_os.test_posix
+beginning 6 repetitions. Showing number of leaks (. for 0 or less, X for 10 or more)
+123:456
+X4. ...
+0:00:01 load avg: 17.95 mem:   31.5 MiB [2/4] test_os.test_posix passed
+0:00:01 load avg: 17.95 mem:   31.5 MiB [3/4] test_os.test_windows
+test_os.test_windows skipped -- Win32 specific tests
+0:00:01 load avg: 17.95 mem:   31.5 MiB [3/4] test_os.test_windows skipped
+0:00:01 load avg: 17.95 mem:   31.5 MiB [4/4] test_cmd_line_script
+beginning 6 repetitions. Showing number of leaks (. for 0 or less, X for 10 or more)
+123:456
+X4. ...
+0:00:07 load avg: 18.84 mem:   31.5 MiB [4/4] test_cmd_line_script passed
+
+== Tests result: SUCCESS ==
+
+1 test expected to be skipped (not listed)
+
+3 tests OK.
+
+Total duration: 7.5 sec
+Total tests: run=13 (filtered) skipped=1
+Total test files: run=4/4 (filtered) skipped=1
+Result: SUCCESS
+
+[exit 0]
+
+$ ./python -m test test_os -v -m test_getcwd*
+== CPython 3.16.0a3+dev (heads/exp/gh-162441-getcwd-linux:41af2f0dc94, Dec 16 2026, 13:09:44) [GCC 16.2.1 20260810]
+== Linux-7.3.8-arch1-1-x86_64-with-glibc2.44 little-endian
+== Python build: debug
+== cwd: <root>/build-gh162441-dbg/build/test_python_worker_65416æ
+== CPU count: 32
+== encodings: locale=FS=utf-8
+== resources: all test resources are disabled, use -u option to unskip tests
+
+Using random seed: 1616680692
+0:00:00 load avg: 18.84 mem:   23.9 MiB Run 3 tests sequentially in a single process
+0:00:00 load avg: 18.84 mem:   23.9 MiB [1/3] test_os.test_os
+test_getcwd (test.test_os.test_os.MiscTests.test_getcwd) ... ok
+test_getcwd_long_path (test.test_os.test_os.MiscTests.test_getcwd_long_path) ... Tested current directory length: 2000
+ok
+test_getcwdb (test.test_os.test_os.MiscTests.test_getcwdb) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.002s
+
+OK
+0:00:00 load avg: 18.84 mem:   31.1 MiB [1/3] test_os.test_os passed
+0:00:00 load avg: 18.84 mem:   31.1 MiB [2/3] test_os.test_posix
+test_getcwd_long_pathnames (test.test_os.test_posix.PosixTester.test_getcwd_long_pathnames) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.056s
+
+OK
+0:00:00 load avg: 18.84 mem:   31.4 MiB [2/3] test_os.test_posix passed
+0:00:00 load avg: 18.84 mem:   31.4 MiB [3/3] test_os.test_windows
+test_os.test_windows skipped -- Win32 specific tests
+0:00:00 load avg: 18.84 mem:   31.4 MiB [3/3] test_os.test_windows skipped
+
+== Tests result: SUCCESS ==
+
+1 test expected to be skipped (not listed)
+
+2 tests OK.
+
+Total duration: 362 ms
+Total tests: run=4 (filtered)
+Total test files: run=3/3 (filtered) skipped=1
+Result: SUCCESS
+
+[exit 0]
+

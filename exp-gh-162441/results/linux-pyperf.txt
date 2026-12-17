@@ -1,0 +1,19 @@
+pyperf timeit A/B, PGO+LTO, 8 processes x 5 values, two interleaved
+runs per side (base,new then new,base) merged; taskset 8-15, governor
+performance.  len = getcwd() length in bytes; 5000/9000 are past the
+4096-byte stack buffer (heap path).  Mean ± std dev.
+
+| Benchmark | base | new | delta | new/base |
+|---|--:|--:|--:|--:|
+| `getcwd() len 1` | 383 ± 2 ns | 381 ± 3 ns | -1.4 ns | 1.00x faster |
+| `getcwdb() len 1` | 382 ± 2 ns | 380 ± 2 ns | -1.9 ns | 1.00x faster |
+| `getcwd() len 8` | 416 ± 3 ns | 413 ± 2 ns | -2.8 ns | 1.01x faster |
+| `getcwdb() len 8` | 422 ± 2 ns | 419 ± 2 ns | -2.7 ns | 1.01x faster |
+| `getcwd() len 16` | 436 ± 2 ns | 428 ± 1 ns | -8.2 ns | 1.02x faster |
+| `getcwdb() len 16` | 438 ± 5 ns | 435 ± 4 ns | -2.6 ns | 1.01x faster |
+| `getcwd() len 256` | 701 ± 6 ns | 698 ± 6 ns | -2.9 ns | 1.00x faster |
+| `getcwdb() len 256` | 710 ± 12 ns | 705 ± 4 ns | -5.2 ns | 1.01x faster |
+| `getcwd() len 5000` | 389 ± 62 us | 219 ± 3 us | -170.1 us | 1.78x faster |
+| `getcwdb() len 5000` | 425 ± 83 us | 220 ± 3 us | -204.5 us | 1.93x faster |
+| `getcwd() len 9000` | 961 ± 14 us | 457 ± 5 us | -503.7 us | 2.10x faster |
+| `getcwdb() len 9000` | 957 ± 10 us | 458 ± 5 us | -498.9 us | 2.09x faster |

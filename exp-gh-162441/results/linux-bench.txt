@@ -1,0 +1,44 @@
+platform: linux; directories:
+      1  /
+      8  /usr/src
+     16  /usr/share/mdadm
+     32  /usr/share/lirc/python-pkg/tests
+     64  /usr/share/doc/flashrom/html/supported_hw/supported_prog/serprog
+     96  /usr/share/pyenv/plugins/python-build/share/python-build/patches/cinder-3.10-dev/Cinder-3.10-dev
+    128  /usr/share/code/resources/app/node_modules.asar.unpacked/@microsoft/copilot-sdk-linux-x64/plugins/browser-use/skills/browser-use
+    192  /var/lib/flatpak/runtime/org.freedesktop.Platform.GL.default/x86_64/26.08-extra/1e76ee77484e8429c4324539f9994133cd1adee577534193e85ebf5055f3242f/files/share/licenses/freedesktop-sdk/libclc/lld
+    256  /var/lib/flatpak/runtime/org.freedesktop.Platform/x86_64/26.08/55c0997eecae4eeeb6701b6f95c830388eee17280bb4d9e48f5e50368200188b/files/share/licenses/freedesktop-sdk/python3-setuptools/build/lib/setuptools/_vendor/importlib_metadata-8.7.1.dist-info/licenses
+base: <root>/build-gh162441-base/python
+    3.16.0a3+dev (remotes/upstream/HEAD-42-g60d0167bd7c:60d0167bd7c, Dec 16 2026, 13:12:45) [GCC 16.2.1 20260810]
+new: <root>/build-gh162441-new/python
+    3.16.0a3+dev (heads/exp/gh-162441-getcwd-linux:41af2f0dc94, Dec 16 2026, 13:12:44) [GCC 16.2.1 20260810]
+loadavg: 5.79 5.52 5.25
+func       len      base       new       dnew   (ns/call, min of rounds)
+getcwd       1     379.0     380.5      +1.5 
+getcwd       8     409.1     413.1      +4.0 
+getcwd      16     437.5     426.3     -11.2 
+getcwd      32     467.5     458.3      -9.3 
+getcwd      64     512.6     511.4      -1.2 
+getcwd      96     550.2     544.4      -5.8 
+getcwd     128     585.1     576.1      -9.0 
+getcwd     192     626.1     616.6      -9.5 
+getcwd     256     702.1     698.7      -3.4 
+getcwdb      1     381.5     379.6      -1.9 
+getcwdb      8     414.6     414.4      -0.2 
+getcwdb     16     434.9     436.4      +1.4 
+getcwdb     32     467.0     469.1      +2.1 
+getcwdb     64     517.2     513.5      -3.8 
+getcwdb     96     550.6     548.2      -2.4 
+getcwdb    128     597.4     593.5      -3.9 
+getcwdb    192     631.7     632.7      +1.1 
+getcwdb    256     712.5     710.0      -2.4 
+chdir        1     531.6     527.2      -4.3 
+chdir        8     534.2     533.8      -0.3 
+chdir       16     529.0     526.2      -2.8 
+chdir       32     531.8     529.1      -2.7 
+chdir       64     532.4     528.5      -3.9 
+chdir       96     528.4     524.2      -4.2 
+chdir      128     529.1     528.2      -0.9 
+chdir      192     533.8     530.2      -3.7 
+chdir      256     529.3     526.2      -3.0 
+loadavg: 1.96 2.19 3.25

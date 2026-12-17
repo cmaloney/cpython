@@ -1,0 +1,17 @@
+3.16.0a3+dev (heads/exp/gh-162441-getcwd-linux:41af2f0dc94, Dec 16 2026, 13:12:44) [GCC 16.2.1 20260810]
+platform linux, stack buffer 4096
+PASS  boundary 4094 (buf 4096)     len 4094
+PASS  boundary 4095 (buf 4096)     len 4095
+PASS  boundary 4096 (buf 4096)     len 4096
+PASS  boundary 4097 (buf 4096)     len 4097
+PASS  boundary 5000 (buf 4096)     len 5000
+PASS  boundary 8191 (buf 4096)     len 8191
+PASS  boundary 8192 (buf 4096)     len 8192
+PASS  boundary 8193 (buf 4096)     len 8193
+PASS  deleted (stack path)         FileNotFoundError
+PASS  deleted (heap path)          FileNotFoundError
+PASS  race (short 16/long 4146)    393604 getcwd() calls; 60284 OSError from libc, e.g. getcwd: FileNotFoundError(2, 'No such file or directory')
+PASS  deep 100000                  len 100000
+      deep getcwdb() time          0.005 s (getcwd+getcwdb 0.010 s)
+
+12 passed, 0 failed, 0 skipped
