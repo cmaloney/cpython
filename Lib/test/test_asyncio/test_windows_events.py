@@ -426,6 +426,20 @@ class ProactorTests(WindowsEventsTestCase):
         self.assertEqual(len(proactor._cache), cached)
         self.assertEqual(b.recv(100), b'data')
 
+    def test_recv_available_result_is_kept(self):
+        # A retried completion callback gets the same data and reads no more
+        a, b = socket.socketpair()
+        self.addCleanup(a.close)
+        self.addCleanup(b.close)
+        a.settimeout(support.SHORT_TIMEOUT)
+        ov = _overlapped.Overlapped()
+        ov.WSARecvAvailable(a.fileno(), 100)
+        b.send(b'data')
+        self.assertEqual(ov.getresult(True), b'data')
+        b.send(b'more')
+        self.assertEqual(ov.getresult(), b'data')
+        self.assertEqual(a.recv(100), b'more')
+
 
 class ProactorPipeObjectSupportTests(unittest.TestCase):
 

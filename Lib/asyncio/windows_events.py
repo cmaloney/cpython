@@ -407,7 +407,6 @@ class IocpProactor:
         self._skip_on_success = weakref.WeakSet()
         self._unregistered = []
         self._stopped_serving = weakref.WeakSet()
-        self._recv_buffer = bytearray()
 
     def _check_closed(self):
         if self._iocp is None:
@@ -481,18 +480,10 @@ class IocpProactor:
         self._register_with_iocp(conn)
         ov = _overlapped.Overlapped(NULL)
         try:
-            ov.WSARecv(conn.fileno(), 0, 0)
+            ov.WSARecvAvailable(conn.fileno(), nbytes)
         except BrokenPipeError:
             return self._result(b'')
-
-        def finish_recv(trans, key, ov):
-            self.finish_socket_func(trans, key, ov)
-            if len(self._recv_buffer) < nbytes:
-                self._recv_buffer = bytearray(nbytes)
-            with memoryview(self._recv_buffer) as buf:
-                return bytes(buf[:conn.recv_into(buf, nbytes)])
-
-        return self._register(ov, conn, finish_recv)
+        return self._register(ov, conn, self.finish_socket_func)
 
     def recv_into(self, conn, buf, flags=0):
         self._register_with_iocp(conn)

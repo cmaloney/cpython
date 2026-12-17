@@ -84,7 +84,7 @@ class _overlapped.Overlapped "OverlappedObject *" "&OverlappedType"
 enum {TYPE_NONE, TYPE_NOT_STARTED, TYPE_READ, TYPE_READINTO, TYPE_WRITE,
       TYPE_ACCEPT, TYPE_CONNECT, TYPE_DISCONNECT, TYPE_CONNECT_NAMED_PIPE,
       TYPE_WAIT_NAMED_PIPE_AND_CONNECT, TYPE_TRANSMIT_FILE, TYPE_READ_FROM,
-      TYPE_WRITE_TO, TYPE_READ_FROM_INTO};
+      TYPE_WRITE_TO, TYPE_READ_FROM_INTO, TYPE_READ_AVAILABLE};
 
 typedef struct {
     PyObject_HEAD
@@ -122,6 +122,14 @@ typedef struct {
             struct sockaddr_in6 address;
             int address_length;
         } read_from_into;
+
+        /* Data used for waiting for data, then reading what has arrived:
+           TYPE_READ_AVAILABLE */
+        struct {
+            // The data, once read: a retried getresult() returns it again
+            PyObject *result;
+            int size;
+        } read_available;
     };
 } OverlappedObject;
 
@@ -753,6 +761,10 @@ Overlapped_clear(OverlappedObject *self)
             }
             break;
         }
+        case TYPE_READ_AVAILABLE: {
+            Py_CLEAR(self->read_available.result);
+            break;
+        }
         case TYPE_WRITE:
         case TYPE_WRITE_TO:
         case TYPE_READINTO: {
@@ -966,7 +978,9 @@ _overlapped_Overlapped_getresult_impl(OverlappedObject *self, BOOL wait)
         case ERROR_MORE_DATA:
             break;
         case ERROR_BROKEN_PIPE:
-            if (self->type == TYPE_READ || self->type == TYPE_READINTO) {
+            if (self->type == TYPE_READ || self->type == TYPE_READINTO ||
+                self->type == TYPE_READ_AVAILABLE)
+            {
                 break;
             }
             else if (self->type == TYPE_READ_FROM &&
@@ -993,6 +1007,28 @@ _overlapped_Overlapped_getresult_impl(OverlappedObject *self, BOOL wait)
                 return NULL;
 
             return Py_NewRef(self->allocated_buffer);
+        case TYPE_READ_AVAILABLE:
+            if (self->read_available.result == NULL) {
+                PyObject *buf = PyBytes_FromStringAndSize(
+                    NULL, self->read_available.size);
+                if (buf == NULL) {
+                    return NULL;
+                }
+                int nread;
+                Py_BEGIN_ALLOW_THREADS
+                nread = recv((SOCKET)self->handle, PyBytes_AS_STRING(buf),
+                             self->read_available.size, 0);
+                Py_END_ALLOW_THREADS
+                if (nread < 0) {
+                    Py_DECREF(buf);
+                    return SetFromWindowsErr(WSAGetLastError());
+                }
+                if (_PyBytes_Resize(&buf, nread)) {
+                    return NULL;
+                }
+                self->read_available.result = buf;
+            }
+            return Py_NewRef(self->read_available.result);
         case TYPE_READ_FROM:
             assert(PyBytes_CheckExact(self->read_from.allocated_buffer));
 
@@ -1214,6 +1250,34 @@ _overlapped_Overlapped_WSARecv_impl(OverlappedObject *self, HANDLE handle,
     self->allocated_buffer = buf;
 
     return do_WSARecv(self, handle, PyBytes_AS_STRING(buf), size, flags);
+}
+
+/*[clinic input]
+_overlapped.Overlapped.WSARecvAvailable
+
+    handle: HANDLE
+    size: DWORD
+    /
+
+Wait for data with a zero-byte receive.
+
+getresult() then reads up to size bytes of what has arrived.
+[clinic start generated code]*/
+
+static PyObject *
+_overlapped_Overlapped_WSARecvAvailable_impl(OverlappedObject *self,
+                                             HANDLE handle, DWORD size)
+/*[clinic end generated code: output=945a0915db933d84 input=bfd9428939efd0f2]*/
+{
+    if (self->type != TYPE_NONE) {
+        PyErr_SetString(PyExc_ValueError, "operation already attempted");
+        return NULL;
+    }
+
+    self->type = TYPE_READ_AVAILABLE;
+    self->handle = handle;
+    self->read_available.size = (int)Py_MIN(size, INT_MAX);
+    return do_WSARecv(self, handle, NULL, 0, 0);
 }
 
 /*[clinic input]
@@ -1726,6 +1790,9 @@ Overlapped_traverse(PyObject *op, visitproc visit, void *arg)
         Py_VISIT(self->read_from.result);
         Py_VISIT(self->read_from.allocated_buffer);
         break;
+    case TYPE_READ_AVAILABLE:
+        Py_VISIT(self->read_available.result);
+        break;
     case TYPE_READ_FROM_INTO:
         Py_VISIT(self->read_from_into.result);
         if (self->read_from_into.user_buffer.obj) {
@@ -2001,6 +2068,7 @@ static PyMethodDef Overlapped_methods[] = {
     _OVERLAPPED_OVERLAPPED_READFILE_METHODDEF
     _OVERLAPPED_OVERLAPPED_READFILEINTO_METHODDEF
     _OVERLAPPED_OVERLAPPED_WSARECV_METHODDEF
+    _OVERLAPPED_OVERLAPPED_WSARECVAVAILABLE_METHODDEF
     _OVERLAPPED_OVERLAPPED_WSARECVINTO_METHODDEF
     _OVERLAPPED_OVERLAPPED_WSARECVFROM_METHODDEF
     _OVERLAPPED_OVERLAPPED_WSARECVFROMINTO_METHODDEF
