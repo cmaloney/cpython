@@ -426,6 +426,63 @@ class ProactorTests(WindowsEventsTestCase):
         self.assertEqual(len(proactor._cache), cached)
         self.assertEqual(b.recv(100), b'data')
 
+    def test_recv_available_result_is_kept(self):
+        # A retried completion callback gets the same data and reads no more
+        a, b = socket.socketpair()
+        self.addCleanup(a.close)
+        self.addCleanup(b.close)
+        a.settimeout(support.SHORT_TIMEOUT)
+        ov = _overlapped.Overlapped()
+        ov.WSARecvAvailable(a.fileno(), 100)
+        b.send(b'data')
+        self.assertEqual(ov.getresult(True), b'data')
+        b.send(b'more')
+        self.assertEqual(ov.getresult(), b'data')
+        self.assertEqual(a.recv(100), b'more')
+
+    def test_recv_available_wait_again(self):
+        # If the data is gone when getresult() reads, the same object can
+        # wait again
+        a, b = socket.socketpair()
+        self.addCleanup(a.close)
+        self.addCleanup(b.close)
+        a.setblocking(False)
+        ov = _overlapped.Overlapped()
+        ov.WSARecvAvailable(a.fileno(), 100)
+        b.send(b'data')
+        for _ in support.sleeping_retry(support.SHORT_TIMEOUT):
+            if not ov.pending:
+                break
+        self.assertEqual(a.recv(100), b'data')
+        self.assertRaises(BlockingIOError, ov.getresult)
+        ov.WSARecvAvailable(a.fileno(), 100)
+        self.assertTrue(ov.pending)
+        b.send(b'more')
+        self.assertEqual(ov.getresult(True), b'more')
+        self.assertRaises(ValueError, ov.WSARecvAvailable, a.fileno(), 100)
+
+    def test_recv_available_data_gone(self):
+        # Data read through a dup() of the socket before the proactor reads
+        # it: wait for more data rather than fail
+        proactor = self.loop._proactor
+        a, b = socket.socketpair()
+        self.addCleanup(a.close)
+        self.addCleanup(b.close)
+        a.setblocking(False)
+        c = a.dup()
+        self.addCleanup(c.close)
+        fut = proactor.recv_available(a, 100)
+        b.send(b'data')
+        status = _overlapped.GetQueuedCompletionStatus(
+            proactor._iocp, int(support.SHORT_TIMEOUT * 1000))
+        self.assertEqual(status[3], fut._ov.address)
+        self.assertEqual(c.recv(100), b'data')
+        proactor._process_completion_status(status)
+        self.assertFalse(fut.done())
+        self.assertTrue(fut._ov.pending)
+        b.send(b'more')
+        self.assertEqual(self.loop.run_until_complete(fut), b'more')
+
 
 class ProactorPipeObjectSupportTests(unittest.TestCase):
 

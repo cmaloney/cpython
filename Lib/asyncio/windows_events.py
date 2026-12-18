@@ -43,6 +43,13 @@ CONNECT_PIPE_INIT_DELAY = 0.001
 CONNECT_PIPE_MAX_DELAY = 0.100
 
 
+class _WaitAgain(Exception):
+    """Raised by a completion callback that restarted its operation.
+
+    The future stays pending until the operation completes again.
+    """
+
+
 class _OverlappedFuture(futures.Future):
     """Subclass of Future which represents an overlapped operation.
 
@@ -407,7 +414,6 @@ class IocpProactor:
         self._skip_on_success = weakref.WeakSet()
         self._unregistered = []
         self._stopped_serving = weakref.WeakSet()
-        self._recv_buffer = bytearray()
 
     def _check_closed(self):
         if self._iocp is None:
@@ -481,16 +487,28 @@ class IocpProactor:
         self._register_with_iocp(conn)
         ov = _overlapped.Overlapped(NULL)
         try:
-            ov.WSARecv(conn.fileno(), 0, 0)
+            ov.WSARecvAvailable(conn.fileno(), nbytes)
         except BrokenPipeError:
             return self._result(b'')
 
         def finish_recv(trans, key, ov):
-            self.finish_socket_func(trans, key, ov)
-            if len(self._recv_buffer) < nbytes:
-                self._recv_buffer = bytearray(nbytes)
-            with memoryview(self._recv_buffer) as buf:
-                return bytes(buf[:conn.recv_into(buf, nbytes)])
+            skip = conn in self._skip_on_success
+            while True:
+                try:
+                    return self.finish_socket_func(trans, key, ov)
+                except BlockingIOError:
+                    # The data went before it was read, for example through
+                    # a dup() of the socket: wait for data again.
+                    pass
+                if trans is None and not skip:
+                    # Called by _register(): read on the queued completion
+                    raise _WaitAgain from None
+                try:
+                    ov.WSARecvAvailable(conn.fileno(), nbytes)
+                except BrokenPipeError:
+                    return b''
+                if ov.pending or not skip:
+                    raise _WaitAgain from None
 
         return self._register(ov, conn, finish_recv)
 
@@ -745,6 +763,8 @@ class IocpProactor:
             skip = ov.error == 0 and obj in self._skip_on_success
             try:
                 value = callback(None, None, ov)
+            except _WaitAgain:
+                skip = False
             except OSError as e:
                 f.set_exception(e)
             else:
@@ -809,6 +829,8 @@ class IocpProactor:
         elif not f.done():
             try:
                 value = callback(transferred, key, ov)
+            except _WaitAgain:
+                self._cache[address] = (f, ov, obj, callback)
             except OSError as e:
                 f.set_exception(e)
                 self._results.append(f)

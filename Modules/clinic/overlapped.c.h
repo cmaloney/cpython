@@ -63,8 +63,8 @@ PyDoc_STRVAR(_overlapped_SkipCompletionPortOnSuccess__doc__,
 "\n"
 "Set FILE_SKIP_COMPLETION_PORT_ON_SUCCESS on a socket.\n"
 "\n"
-"Return False, changing nothing, if its Winsock provider does not return\n"
-"IFS handles.");
+"Return False, changing nothing, if it cannot be set, for example\n"
+"because the socket\'s Winsock provider does not return IFS handles.");
 
 #define _OVERLAPPED_SKIPCOMPLETIONPORTONSUCCESS_METHODDEF    \
     {"SkipCompletionPortOnSuccess", (PyCFunction)_overlapped_SkipCompletionPortOnSuccess, METH_O, _overlapped_SkipCompletionPortOnSuccess__doc__},
@@ -714,6 +714,46 @@ exit:
     return return_value;
 }
 
+PyDoc_STRVAR(_overlapped_Overlapped_WSARecvAvailable__doc__,
+"WSARecvAvailable($self, handle, size, /)\n"
+"--\n"
+"\n"
+"Wait for data with a zero-byte receive.\n"
+"\n"
+"getresult() then reads up to size bytes of what has arrived.  If it\n"
+"raises BlockingIOError because the data is gone, this can be called\n"
+"again on the same object to wait again.");
+
+#define _OVERLAPPED_OVERLAPPED_WSARECVAVAILABLE_METHODDEF    \
+    {"WSARecvAvailable", _PyCFunction_CAST(_overlapped_Overlapped_WSARecvAvailable), METH_FASTCALL, _overlapped_Overlapped_WSARecvAvailable__doc__},
+
+static PyObject *
+_overlapped_Overlapped_WSARecvAvailable_impl(OverlappedObject *self,
+                                             HANDLE handle, DWORD size);
+
+static PyObject *
+_overlapped_Overlapped_WSARecvAvailable(PyObject *self, PyObject *const *args, Py_ssize_t nargs)
+{
+    PyObject *return_value = NULL;
+    HANDLE handle;
+    DWORD size;
+
+    if (!_PyArg_CheckPositional("WSARecvAvailable", nargs, 2, 2)) {
+        goto exit;
+    }
+    handle = PyLong_AsVoidPtr(args[0]);
+    if (!handle && PyErr_Occurred()) {
+        goto exit;
+    }
+    if (!_PyLong_UnsignedLong_Converter(args[1], &size)) {
+        goto exit;
+    }
+    return_value = _overlapped_Overlapped_WSARecvAvailable_impl((OverlappedObject *)self, handle, size);
+
+exit:
+    return return_value;
+}
+
 PyDoc_STRVAR(_overlapped_Overlapped_WSARecvInto__doc__,
 "WSARecvInto($self, handle, buf, flags, /)\n"
 "--\n"
@@ -1274,4 +1314,4 @@ exit:
 
     return return_value;
 }
-/*[clinic end generated code: output=fc5845dc91e2fad6 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=f6e538ab7c4a2716 input=a9049054013a1b77]*/

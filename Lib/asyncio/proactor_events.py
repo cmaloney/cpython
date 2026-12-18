@@ -268,6 +268,10 @@ class _ProactorReadPipeTransport(_ProactorBasePipeTransport,
             self.close()
 
     def _data_received(self, data):
+        if self._closing:
+            # close() was called after resume_reading() scheduled this
+            return
+
         if self._paused:
             # Don't call any protocol method while reading is paused.
             # The protocol will be called on resume_reading().
@@ -324,15 +328,10 @@ class _ProactorReadPipeTransport(_ProactorBasePipeTransport,
             # a data loss issue caused by overlapped WSASend() cancellation.
 
             if not self._paused:
-                # reschedule a new read: after a full read more data is
-                # likely queued, so read directly; after a short read, wait
-                # for data, then read what has arrived
-                proactor = self._loop._proactor
-                if self._read_size > self._buffer_size:
-                    self._read_fut = proactor.recv(self._sock, self._read_size)
-                else:
-                    self._read_fut = proactor.recv_available(
-                        self._sock, self._read_size)
+                # reschedule a new read: wait for data, holding no buffer,
+                # then read what has arrived
+                self._read_fut = self._loop._proactor.recv_available(
+                    self._sock, self._read_size)
         except ConnectionAbortedError as exc:
             if not self._closing:
                 self._fatal_error(exc, 'Fatal read error on pipe transport')

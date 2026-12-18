@@ -85,11 +85,15 @@ class ProactorSocketTransportTests(test_utils.TestCase):
             res.set_result(b'x' * nbytes)
             tr._read_fut = res
             tr._loop_reading(res)
-            return self.loop._proactor.method_calls[-1].args[1]
+            # Even after a full read, wait for data: the peer may go idle
+            self.loop._proactor.recv_available.assert_called_with(
+                self.sock, mock.ANY)
+            return self.loop._proactor.recv_available.call_args.args[1]
 
         self.assertEqual(read(self.buffer_size), self.buffer_size * 2)
         self.assertEqual(read(self.buffer_size * 2), tr.max_size)
         self.assertEqual(read(1), self.buffer_size)
+        self.assertFalse(self.loop._proactor.recv.called)
 
     def test_loop_reading_completed_after_close(self):
         res = self.loop.create_future()
@@ -497,6 +501,21 @@ class ProactorSocketTransportTests(test_utils.TestCase):
         tr.close()
 
         self.assertFalse(tr.is_reading())
+
+    def test_resume_reading_then_close(self):
+        tr = self.socket_transport()
+        self.loop._run_once()
+        tr.pause_reading()
+        res = self.loop.create_future()
+        res.set_result(b'data')
+        tr._read_fut = res
+        tr._loop_reading(res)
+        self.assertFalse(self.protocol.data_received.called)
+
+        tr.resume_reading()
+        tr.close()
+        test_utils.run_briefly(self.loop)
+        self.assertFalse(self.protocol.data_received.called)
 
     def test_pause_reading_connection_made(self):
         tr = self.socket_transport()
