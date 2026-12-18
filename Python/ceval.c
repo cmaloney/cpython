@@ -1630,7 +1630,6 @@ too_many_positional(PyThreadState *tstate, PyCodeObject *co,
     Py_ssize_t kwonly_given = 0;
     Py_ssize_t i;
     PyObject *sig, *kwonly_sig;
-    const char *self_hint = "";
     Py_ssize_t co_argcount = co->co_argcount;
 
     assert((co->co_flags & CO_VARARGS) == 0);
@@ -1668,22 +1667,37 @@ too_many_positional(PyThreadState *tstate, PyCodeObject *co,
         kwonly_sig = Py_GetConstant(Py_CONSTANT_EMPTY_STR);
         assert(kwonly_sig != NULL);
     }
+    PyObject *hint;
     if (should_suggest_missing_self) {
-        self_hint = ". Did you forget the 'self' parameter "
-                    "in the function definition?";
+        hint = PyUnicode_FromString(". Did you forget the 'self' parameter "
+                                    "in the function definition?");
+    }
+    else if (co->co_kwonlyargcount &&
+             PyStackRef_IsNull(localsplus[co_argcount])) {
+        hint = PyUnicode_FromFormat(". Did you mean %U=...?",
+            PyTuple_GET_ITEM(co->co_localsplusnames, co_argcount));
+    }
+    else {
+        hint = Py_GetConstant(Py_CONSTANT_EMPTY_STR);
+    }
+    if (hint == NULL) {
+        Py_DECREF(sig);
+        Py_DECREF(kwonly_sig);
+        return;
     }
     _PyErr_Format(tstate, PyExc_TypeError,
-                  "%U() takes %U positional argument%s but %zd%U %s given%s",
+                  "%U() takes %U positional argument%s but %zd%U %s given%U",
                   qualname,
                   sig,
                   plural ? "s" : "",
                   given,
                   kwonly_sig,
                   given == 1 && !kwonly_given ? "was" : "were",
-                  self_hint
+                  hint
                 );
     Py_DECREF(sig);
     Py_DECREF(kwonly_sig);
+    Py_DECREF(hint);
 }
 
 static int
