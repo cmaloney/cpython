@@ -12663,15 +12663,8 @@ error:
 static int
 type_new_init_subclass(PyTypeObject *type, PyObject *kwds)
 {
-    PyObject *args[2] = {(PyObject *)type, (PyObject *)type};
-    PyObject *super = PyObject_Vectorcall((PyObject *)&PySuper_Type,
-                                          args, 2, NULL);
-    if (super == NULL) {
-        return -1;
-    }
-
-    PyObject *func = PyObject_GetAttr(super, &_Py_ID(__init_subclass__));
-    Py_DECREF(super);
+    PyObject *func = _PySuper_Lookup(type, (PyObject *)type,
+                                     &_Py_ID(__init_subclass__), NULL);
     if (func == NULL) {
         return -1;
     }
