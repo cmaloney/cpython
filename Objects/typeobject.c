@@ -3,6 +3,7 @@
 #include "Python.h"
 #include "pycore_abstract.h"      // _PySequence_IterSearch()
 #include "pycore_call.h"          // _PyObject_VectorcallTstate()
+#include "pycore_ceval.h"         // _Py_EnterRecursiveCallTstate()
 #include "pycore_code.h"          // CO_FAST_FREE
 #include "pycore_descrobject.h"   // _PyMember_GetOffset()
 #include "pycore_dict.h"          // _PyDict_KeysSize()
@@ -11367,9 +11368,8 @@ slot_tp_descr_set(PyObject *self, PyObject *target, PyObject *value)
 }
 
 static int
-slot_tp_init(PyObject *self, PyObject *args, PyObject *kwds)
+check_init_result(PyObject *res)
 {
-    PyObject *res = call_method(self, &_Py_ID(__init__), args, kwds);
     if (res == NULL)
         return -1;
     if (res != Py_None) {
@@ -11381,6 +11381,12 @@ slot_tp_init(PyObject *self, PyObject *args, PyObject *kwds)
     }
     Py_DECREF(res);
     return 0;
+}
+
+static int
+slot_tp_init(PyObject *self, PyObject *args, PyObject *kwds)
+{
+    return check_init_result(call_method(self, &_Py_ID(__init__), args, kwds));
 }
 
 static PyObject *
@@ -11401,6 +11407,103 @@ slot_tp_new(PyTypeObject *type, PyObject *args, PyObject *kwds)
     result = _PyObject_Call_Prepend(tstate, func, (PyObject *)type, args, kwds);
     _PyThreadState_PopCStackRef(tstate, &func_ref);
     return result;
+}
+
+/* Can slot_vectorcall() replace type_call()?  It has no args tuple and kwds
+   dict, so C functions in the slots must be known not to need them. */
+static inline int
+slots_take_vectorcall(PyTypeObject *type)
+{
+    newfunc new = type->tp_new;
+    if (new == slot_tp_new) {
+        // object_init() accepts any arguments if __new__ is overridden.
+        return type->tp_init == slot_tp_init || type->tp_init == object_init;
+    }
+    // These ignore their arguments if __init__ is overridden.
+    return (type->tp_init == slot_tp_init &&
+            (new == object_new || new == PyType_GenericNew ||
+             new == PyDict_Type.tp_new || new == PySet_Type.tp_new));
+}
+
+/* type_call() for classes with a Python __new__ and/or __init__, passing them
+   the caller's arguments.  Set and cleared by update_one_slot(). */
+static PyObject *
+slot_vectorcall(PyObject *callable, PyObject *const *args,
+                size_t nargsf, PyObject *kwnames)
+{
+    PyThreadState *tstate = _PyThreadState_GET();
+    PyTypeObject *type = _PyType_CAST(callable);
+    // C code can assign to the slots without going through update_one_slot().
+    if (!slots_take_vectorcall(type)) {
+        return _PyObject_MakeTpCall(tstate, callable, args,
+                                    PyVectorcall_NARGS(nargsf), kwnames);
+    }
+    // __new__ and __init__ can be any callable, including another class.
+    if (_Py_EnterRecursiveCallTstate(tstate, " while calling a Python object")) {
+        return NULL;
+    }
+
+    PyObject *self;
+    _PyCStackRef cref;
+    _PyThreadState_PushCStackRef(tstate, &cref);
+    if (type->tp_new == slot_tp_new) {
+        self = NULL;
+        cref.ref = _PyObject_GetAttrStackRef(callable, &_Py_ID(__new__));
+        if (!PyStackRef_IsNull(cref.ref)) {
+            self = _PyObject_VectorcallPrepend(
+                tstate, PyStackRef_AsPyObjectBorrow(cref.ref), callable,
+                args, nargsf, kwnames);
+            PyStackRef_CLEAR(cref.ref);
+        }
+    }
+    else {
+        self = type->tp_new(type, (PyObject *)&_Py_SINGLETON(tuple_empty), NULL);
+    }
+    if (self == NULL || !PyObject_TypeCheck(self, type)) {
+        goto done;
+    }
+
+    // __new__ can return an instance of a subclass.
+    type = Py_TYPE(self);
+    int res = 0;
+    if (type->tp_init == slot_tp_init) {
+        PyObject *none = NULL;
+        int unbound = lookup_method(self, &_Py_ID(__init__), &cref.ref);
+        if (unbound >= 0) {
+            PyObject *init = PyStackRef_AsPyObjectBorrow(cref.ref);
+            none = unbound
+                ? _PyObject_VectorcallPrepend(tstate, init, self,
+                                              args, nargsf, kwnames)
+                : _PyObject_VectorcallTstate(tstate, init,
+                                             args, nargsf, kwnames);
+        }
+        res = check_init_result(none);
+    }
+    else if (type->tp_init != NULL &&
+             (type->tp_init != object_init || type->tp_new == object_new))
+    {
+        Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
+        PyObject *kwds = NULL;
+        PyObject *tuple = PyTuple_FromArray(args, nargs);
+        if (tuple == NULL ||
+            (kwnames != NULL &&
+             (kwds = _PyStack_AsDict(args + nargs, kwnames)) == NULL))
+        {
+            res = -1;
+        }
+        else {
+            res = type->tp_init(self, tuple, kwds);
+        }
+        Py_XDECREF(tuple);
+        Py_XDECREF(kwds);
+    }
+    if (res < 0) {
+        Py_CLEAR(self);
+    }
+done:
+    _PyThreadState_PopCStackRef(tstate, &cref);
+    _Py_LeaveRecursiveCallTstate(tstate);
+    return self;
 }
 
 static void
@@ -12377,6 +12480,14 @@ update_one_slot(PyTypeObject *type, pytype_slotdef *p, pytype_slotdef **next_p,
 
     ASSERT_WORLD_STOPPED_OR_NEW_TYPE(type);
     *ptr = slot_value;
+
+    if ((ptr == (void **)&type->tp_new || ptr == (void **)&type->tp_init) &&
+        (type->tp_vectorcall == NULL ||
+         type->tp_vectorcall == slot_vectorcall))
+    {
+        type->tp_vectorcall = slots_take_vectorcall(type) ? slot_vectorcall
+                                                          : NULL;
+    }
 
     if (next_p != NULL) {
         *next_p = p;
