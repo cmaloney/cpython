@@ -853,6 +853,41 @@ class TestPEP590(unittest.TestCase):
                 self.assertEqual(expected, meth(*args1, **kwargs))
                 self.assertEqual(expected, wrapped(*args, **kwargs))
 
+    def test_class_init_vectorcall(self):
+        # Changing __init__, __new__ or the metaclass __call__ must be seen by
+        # calls that pass their arguments straight to a Python __init__.
+        class Meta(type):
+            pass
+        class A(metaclass=Meta):
+            def __init__(self, a, b):
+                self.args = a, b
+        class B(A):
+            pass
+
+        self.assertEqual(B(1, b=2).args, (1, 2))
+        self.assertEqual(B(**{'a': 1, 'b': 2}).args, (1, 2))
+        self.assertEqual([x.args for x in map(B, 'a', 'b')], [('a', 'b')])
+
+        A.__init__ = lambda self, a: a
+        with self.assertRaisesRegex(TypeError, "should return None, not 'int'"):
+            B(a=1)
+        self.assertIsInstance(B(a=None), B)
+        del A.__init__
+        with self.assertRaisesRegex(TypeError, r'B\(\) takes no arguments'):
+            B(a=1)
+        A.__init__ = B  # recurses without running any Python code
+        with self.assertRaises(RecursionError):
+            B(a=1)
+        A.__init__ = lambda self, a: None
+        A.__new__ = lambda cls, a: a
+        self.assertEqual(B(a=1), 1)
+
+        # A call site specialized for builtin classes also sees __call__.
+        Meta.__call__ = lambda cls, *args: 'meta'
+        for cls in [list] * 100 + [B]:
+            res = cls(())
+        self.assertEqual(res, 'meta')
+
     def test_setvectorcall(self):
         from _testcapi import function_setvectorcall
         _testinternalcapi = import_helper.import_module("_testinternalcapi")

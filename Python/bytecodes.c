@@ -4816,6 +4816,8 @@ dummy_func(
             PyObject *callable_o = PyStackRef_AsPyObjectBorrow(callable);
             EXIT_IF(!PyType_Check(callable_o));
             PyTypeObject *tp = (PyTypeObject *)callable_o;
+            // Mutable types can have a metaclass __call__ that must win.
+            EXIT_IF(!_PyType_HasFeature(tp, Py_TPFLAGS_IMMUTABLETYPE));
             EXIT_IF(tp->tp_vectorcall == NULL);
         }
 

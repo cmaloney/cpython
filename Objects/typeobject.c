@@ -3,6 +3,7 @@
 #include "Python.h"
 #include "pycore_abstract.h"      // _PySequence_IterSearch()
 #include "pycore_call.h"          // _PyObject_VectorcallTstate()
+#include "pycore_ceval.h"         // _Py_EnterRecursiveCallTstate()
 #include "pycore_code.h"          // CO_FAST_FREE
 #include "pycore_descrobject.h"   // _PyMember_GetOffset()
 #include "pycore_dict.h"          // _PyDict_KeysSize()
@@ -11403,6 +11404,59 @@ slot_tp_new(PyTypeObject *type, PyObject *args, PyObject *kwds)
     return result;
 }
 
+/* tp_vectorcall of types where type_call() would use object_new() and
+   slot_tp_init(): passes the caller's arguments straight to __init__().
+   update_one_slot() sets and clears it. */
+static PyObject *
+slot_init_vectorcall(PyObject *type, PyObject *const *args,
+                     size_t nargsf, PyObject *kwnames)
+{
+    PyThreadState *tstate = _PyThreadState_GET();
+    // __init__ can be any callable, including another class.
+    if (_Py_EnterRecursiveCallTstate(tstate, " while calling a Python object")) {
+        return NULL;
+    }
+    PyObject *res = NULL;
+    // No arguments: object_new() ignores them when only __init__ is overridden.
+    PyObject *self = object_new(_PyType_CAST(type),
+                                (PyObject *)&_Py_SINGLETON(tuple_empty), NULL);
+    if (self == NULL) {
+        goto done;
+    }
+
+    _PyCStackRef cref;
+    _PyThreadState_PushCStackRef(tstate, &cref);
+    int unbound = lookup_method(self, &_Py_ID(__init__), &cref.ref);
+    if (unbound >= 0) {
+        PyObject *init = PyStackRef_AsPyObjectBorrow(cref.ref);
+        if (unbound) {
+            res = _PyObject_VectorcallPrepend(tstate, init, self,
+                                              args, nargsf, kwnames);
+        }
+        else {
+            res = _PyObject_VectorcallTstate(tstate, init,
+                                             args, nargsf, kwnames);
+        }
+    }
+    _PyThreadState_PopCStackRef(tstate, &cref);
+
+    if (res == Py_None) {
+        res = self;
+    }
+    else {
+        if (res != NULL) {
+            PyErr_Format(PyExc_TypeError,
+                         "__init__() should return None, not '%.200s'",
+                         Py_TYPE(res)->tp_name);
+            Py_CLEAR(res);
+        }
+        Py_DECREF(self);
+    }
+done:
+    _Py_LeaveRecursiveCallTstate(tstate);
+    return res;
+}
+
 static void
 slot_tp_finalize(PyObject *self)
 {
@@ -12377,6 +12431,15 @@ update_one_slot(PyTypeObject *type, pytype_slotdef *p, pytype_slotdef **next_p,
 
     ASSERT_WORLD_STOPPED_OR_NEW_TYPE(type);
     *ptr = slot_value;
+
+    if ((ptr == (void **)&type->tp_new || ptr == (void **)&type->tp_init) &&
+        (type->tp_vectorcall == NULL ||
+         type->tp_vectorcall == slot_init_vectorcall))
+    {
+        type->tp_vectorcall = (type->tp_new == object_new &&
+                               type->tp_init == slot_tp_init)
+                              ? slot_init_vectorcall : NULL;
+    }
 
     if (next_p != NULL) {
         *next_p = p;
