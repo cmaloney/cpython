@@ -882,6 +882,17 @@ class TestPEP590(unittest.TestCase):
         A.__new__ = lambda cls, a: a
         self.assertEqual(B(a=1), 1)
 
+        # __init__ of the returned object's class, with or without Python code
+        class C(A):
+            def __init__(self, **kwargs):
+                self.kwargs = kwargs
+        class D(dict, A):
+            __init__ = dict.__init__
+        A.__new__ = lambda cls, a: dict.__new__(a) if a is D else object.__new__(a)
+        self.assertEqual(A(a=C).kwargs, {'a': C})
+        self.assertEqual(A(a=D), {'a': D})
+        A.__new__ = lambda cls, a: a
+
         # A call site specialized for builtin classes also sees __call__.
         Meta.__call__ = lambda cls, *args: 'meta'
         for cls in [list] * 100 + [B]:
