@@ -4190,16 +4190,16 @@ class ClassPropertiesAndMethods(unittest.TestCase):
 
     def test_pow_wrapper_error_messages(self):
         self.assertRaisesRegex(TypeError,
-                               'expected 1 or 2 arguments, got 0',
+                               '__pow__ expected at least 1 argument, got 0',
                                int().__pow__)
         self.assertRaisesRegex(TypeError,
-                               'expected 1 or 2 arguments, got 3',
+                               '__pow__ expected at most 2 arguments, got 3',
                                int().__pow__, 1, 2, 3)
         self.assertRaisesRegex(TypeError,
-                               'expected 1 or 2 arguments, got 0',
+                               '__rpow__ expected at least 1 argument, got 0',
                                int().__rpow__)
         self.assertRaisesRegex(TypeError,
-                               'expected 1 or 2 arguments, got 3',
+                               '__rpow__ expected at most 2 arguments, got 3',
                                int().__rpow__, 1, 2, 3)
 
     def test_setattr_slot_update_error(self):

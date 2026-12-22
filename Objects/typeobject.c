@@ -9995,31 +9995,20 @@ remove_all_subclasses(PyTypeObject *type, PyObject *bases)
 }
 
 /* The wrappers below are vectorcallfuncs (PyWrapperFlag_VECTORCALL) called
-   by the wrapper descriptor, which has checked args[0] (self) and that there
-   are no keywords.  nargsf counts self; error messages don't. */
+   by the wrapper descriptor, which has checked args[0] (self).  nargsf counts
+   self; error messages don't. */
 static inline void *
-wrapped_func(PyObject *descr)
+wrapped_func(PyObject *op, size_t nargsf, PyObject *kwnames,
+             Py_ssize_t min, Py_ssize_t max)
 {
-    assert(Py_IS_TYPE(descr, &PyWrapperDescr_Type));
-    return ((PyWrapperDescrObject *)descr)->d_wrapped;
-}
-
-static int
-check_num_args(size_t nargsf, int min, int max)
-{
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf) - 1;
-    if (min <= nargs && nargs <= max) {
-        return 1;
+    assert(Py_IS_TYPE(op, &PyWrapperDescr_Type));
+    assert(kwnames == NULL);
+    PyWrapperDescrObject *descr = (PyWrapperDescrObject *)op;
+    if (!_PyArg_CheckPositional(descr->d_base->name,
+                                PyVectorcall_NARGS(nargsf) - 1, min, max)) {
+        return NULL;
     }
-    if (min == max) {
-        PyErr_Format(PyExc_TypeError, "expected %d argument%s, got %zd",
-                     min, min == 1 ? "" : "s", nargs);
-    }
-    else {
-        PyErr_Format(PyExc_TypeError, "expected %d or %d arguments, got %zd",
-                     min, max, nargs);
-    }
-    return 0;
+    return descr->d_wrapped;
 }
 
 /* Generic wrappers for overloadable 'operators' such as __getitem__ */
@@ -10034,14 +10023,14 @@ static PyObject *
 wrap_lenfunc(PyObject *descr, PyObject *const *args, size_t nargsf,
              PyObject *kwnames)
 {
-    lenfunc func = (lenfunc)wrapped_func(descr);
-    Py_ssize_t res;
-
-    if (!check_num_args(nargsf, 0, 0))
+    lenfunc func = (lenfunc)wrapped_func(descr, nargsf, kwnames, 0, 0);
+    if (func == NULL) {
         return NULL;
-    res = (*func)(args[0]);
-    if (res == -1 && PyErr_Occurred())
+    }
+    Py_ssize_t res = (*func)(args[0]);
+    if (res == -1 && PyErr_Occurred()) {
         return NULL;
+    }
     return PyLong_FromSsize_t(res);
 }
 
@@ -10049,14 +10038,14 @@ static PyObject *
 wrap_inquirypred(PyObject *descr, PyObject *const *args, size_t nargsf,
                  PyObject *kwnames)
 {
-    inquiry func = (inquiry)wrapped_func(descr);
-    int res;
-
-    if (!check_num_args(nargsf, 0, 0))
+    inquiry func = (inquiry)wrapped_func(descr, nargsf, kwnames, 0, 0);
+    if (func == NULL) {
         return NULL;
-    res = (*func)(args[0]);
-    if (res == -1 && PyErr_Occurred())
+    }
+    int res = (*func)(args[0]);
+    if (res == -1 && PyErr_Occurred()) {
         return NULL;
+    }
     return PyBool_FromLong((long)res);
 }
 
@@ -10064,10 +10053,10 @@ static PyObject *
 wrap_binaryfunc(PyObject *descr, PyObject *const *args, size_t nargsf,
                 PyObject *kwnames)
 {
-    binaryfunc func = (binaryfunc)wrapped_func(descr);
-
-    if (!check_num_args(nargsf, 1, 1))
+    binaryfunc func = (binaryfunc)wrapped_func(descr, nargsf, kwnames, 1, 1);
+    if (func == NULL) {
         return NULL;
+    }
     return (*func)(args[0], args[1] /* other */);
 }
 
@@ -10075,10 +10064,10 @@ static PyObject *
 wrap_binaryfunc_l(PyObject *descr, PyObject *const *args, size_t nargsf,
                   PyObject *kwnames)
 {
-    binaryfunc func = (binaryfunc)wrapped_func(descr);
-
-    if (!check_num_args(nargsf, 1, 1))
+    binaryfunc func = (binaryfunc)wrapped_func(descr, nargsf, kwnames, 1, 1);
+    if (func == NULL) {
         return NULL;
+    }
     return (*func)(args[0], args[1] /* other */);
 }
 
@@ -10086,10 +10075,10 @@ static PyObject *
 wrap_binaryfunc_r(PyObject *descr, PyObject *const *args, size_t nargsf,
                   PyObject *kwnames)
 {
-    binaryfunc func = (binaryfunc)wrapped_func(descr);
-
-    if (!check_num_args(nargsf, 1, 1))
+    binaryfunc func = (binaryfunc)wrapped_func(descr, nargsf, kwnames, 1, 1);
+    if (func == NULL) {
         return NULL;
+    }
     return (*func)(args[1] /* other */, args[0]);
 }
 
@@ -10097,11 +10086,11 @@ static PyObject *
 wrap_ternaryfunc(PyObject *descr, PyObject *const *args, size_t nargsf,
                  PyObject *kwnames)
 {
-    ternaryfunc func = (ternaryfunc)wrapped_func(descr);
+    ternaryfunc func = (ternaryfunc)wrapped_func(descr, nargsf, kwnames, 1, 2);
 
     /* Note: This wrapper only works for __pow__() */
 
-    if (!check_num_args(nargsf, 1, 2)) {
+    if (func == NULL) {
         return NULL;
     }
     return (*func)(args[0], args[1] /* other */,
@@ -10112,11 +10101,11 @@ static PyObject *
 wrap_ternaryfunc_r(PyObject *descr, PyObject *const *args, size_t nargsf,
                    PyObject *kwnames)
 {
-    ternaryfunc func = (ternaryfunc)wrapped_func(descr);
+    ternaryfunc func = (ternaryfunc)wrapped_func(descr, nargsf, kwnames, 1, 2);
 
     /* Note: This wrapper only works for __rpow__() */
 
-    if (!check_num_args(nargsf, 1, 2)) {
+    if (func == NULL) {
         return NULL;
     }
     return (*func)(args[1] /* other */, args[0],
@@ -10127,10 +10116,10 @@ static PyObject *
 wrap_unaryfunc(PyObject *descr, PyObject *const *args, size_t nargsf,
                PyObject *kwnames)
 {
-    unaryfunc func = (unaryfunc)wrapped_func(descr);
-
-    if (!check_num_args(nargsf, 0, 0))
+    unaryfunc func = (unaryfunc)wrapped_func(descr, nargsf, kwnames, 0, 0);
+    if (func == NULL) {
         return NULL;
+    }
     return (*func)(args[0]);
 }
 
@@ -10138,14 +10127,16 @@ static PyObject *
 wrap_indexargfunc(PyObject *descr, PyObject *const *args, size_t nargsf,
                   PyObject *kwnames)
 {
-    ssizeargfunc func = (ssizeargfunc)wrapped_func(descr);
-    Py_ssize_t i;
-
-    if (!check_num_args(nargsf, 1, 1))
+    ssizeargfunc func = (ssizeargfunc)wrapped_func(descr, nargsf, kwnames,
+                                                   1, 1);
+    if (func == NULL) {
         return NULL;
-    i = PyNumber_AsSsize_t(args[1] /* count */, PyExc_OverflowError);
-    if (i == -1 && PyErr_Occurred())
+    }
+    Py_ssize_t i = PyNumber_AsSsize_t(args[1] /* count */,
+                                      PyExc_OverflowError);
+    if (i == -1 && PyErr_Occurred()) {
         return NULL;
+    }
     return (*func)(args[0], i);
 }
 
@@ -10175,14 +10166,15 @@ static PyObject *
 wrap_sq_item(PyObject *descr, PyObject *const *args, size_t nargsf,
              PyObject *kwnames)
 {
-    ssizeargfunc func = (ssizeargfunc)wrapped_func(descr);
-    Py_ssize_t i;
-
-    if (!check_num_args(nargsf, 1, 1))
+    ssizeargfunc func = (ssizeargfunc)wrapped_func(descr, nargsf, kwnames,
+                                                   1, 1);
+    if (func == NULL) {
         return NULL;
-    i = getindex(args[0], args[1] /* index */);
-    if (i == -1 && PyErr_Occurred())
+    }
+    Py_ssize_t i = getindex(args[0], args[1] /* index */);
+    if (i == -1 && PyErr_Occurred()) {
         return NULL;
+    }
     return (*func)(args[0], i);
 }
 
@@ -10190,19 +10182,19 @@ static PyObject *
 wrap_sq_setitem(PyObject *descr, PyObject *const *args, size_t nargsf,
                 PyObject *kwnames)
 {
-    ssizeobjargproc func = (ssizeobjargproc)wrapped_func(descr);
-    Py_ssize_t i;
-    int res;
-
-    if (!_PyArg_CheckPositional("__setitem__",
-                                PyVectorcall_NARGS(nargsf) - 1, 2, 2))
+    ssizeobjargproc func = (ssizeobjargproc)wrapped_func(descr, nargsf,
+                                                         kwnames, 2, 2);
+    if (func == NULL) {
         return NULL;
-    i = getindex(args[0], args[1] /* index */);
-    if (i == -1 && PyErr_Occurred())
+    }
+    Py_ssize_t i = getindex(args[0], args[1] /* index */);
+    if (i == -1 && PyErr_Occurred()) {
         return NULL;
-    res = (*func)(args[0], i, args[2] /* value */);
-    if (res == -1 && PyErr_Occurred())
+    }
+    int res = (*func)(args[0], i, args[2] /* value */);
+    if (res == -1 && PyErr_Occurred()) {
         return NULL;
+    }
     Py_RETURN_NONE;
 }
 
@@ -10210,18 +10202,19 @@ static PyObject *
 wrap_sq_delitem(PyObject *descr, PyObject *const *args, size_t nargsf,
                 PyObject *kwnames)
 {
-    ssizeobjargproc func = (ssizeobjargproc)wrapped_func(descr);
-    Py_ssize_t i;
-    int res;
-
-    if (!check_num_args(nargsf, 1, 1))
+    ssizeobjargproc func = (ssizeobjargproc)wrapped_func(descr, nargsf,
+                                                         kwnames, 1, 1);
+    if (func == NULL) {
         return NULL;
-    i = getindex(args[0], args[1] /* index */);
-    if (i == -1 && PyErr_Occurred())
+    }
+    Py_ssize_t i = getindex(args[0], args[1] /* index */);
+    if (i == -1 && PyErr_Occurred()) {
         return NULL;
-    res = (*func)(args[0], i, NULL);
-    if (res == -1 && PyErr_Occurred())
+    }
+    int res = (*func)(args[0], i, NULL);
+    if (res == -1 && PyErr_Occurred()) {
         return NULL;
+    }
     Py_RETURN_NONE;
 }
 
@@ -10230,31 +10223,30 @@ static PyObject *
 wrap_objobjproc(PyObject *descr, PyObject *const *args, size_t nargsf,
                 PyObject *kwnames)
 {
-    objobjproc func = (objobjproc)wrapped_func(descr);
-    int res;
-
-    if (!check_num_args(nargsf, 1, 1))
+    objobjproc func = (objobjproc)wrapped_func(descr, nargsf, kwnames, 1, 1);
+    if (func == NULL) {
         return NULL;
-    res = (*func)(args[0], args[1] /* value */);
-    if (res == -1 && PyErr_Occurred())
+    }
+    int res = (*func)(args[0], args[1] /* value */);
+    if (res == -1 && PyErr_Occurred()) {
         return NULL;
-    else
-        return PyBool_FromLong(res);
+    }
+    return PyBool_FromLong(res);
 }
 
 static PyObject *
 wrap_objobjargproc(PyObject *descr, PyObject *const *args, size_t nargsf,
                    PyObject *kwnames)
 {
-    objobjargproc func = (objobjargproc)wrapped_func(descr);
-    int res;
-
-    if (!_PyArg_CheckPositional("__setitem__",
-                                PyVectorcall_NARGS(nargsf) - 1, 2, 2))
+    objobjargproc func = (objobjargproc)wrapped_func(descr, nargsf, kwnames,
+                                                     2, 2);
+    if (func == NULL) {
         return NULL;
-    res = (*func)(args[0], args[1] /* key */, args[2] /* value */);
-    if (res == -1 && PyErr_Occurred())
+    }
+    int res = (*func)(args[0], args[1] /* key */, args[2] /* value */);
+    if (res == -1 && PyErr_Occurred()) {
         return NULL;
+    }
     Py_RETURN_NONE;
 }
 
@@ -10262,14 +10254,15 @@ static PyObject *
 wrap_delitem(PyObject *descr, PyObject *const *args, size_t nargsf,
              PyObject *kwnames)
 {
-    objobjargproc func = (objobjargproc)wrapped_func(descr);
-    int res;
-
-    if (!check_num_args(nargsf, 1, 1))
+    objobjargproc func = (objobjargproc)wrapped_func(descr, nargsf, kwnames,
+                                                     1, 1);
+    if (func == NULL) {
         return NULL;
-    res = (*func)(args[0], args[1] /* key */, NULL);
-    if (res == -1 && PyErr_Occurred())
+    }
+    int res = (*func)(args[0], args[1] /* key */, NULL);
+    if (res == -1 && PyErr_Occurred()) {
         return NULL;
+    }
     Py_RETURN_NONE;
 }
 
@@ -10343,17 +10336,17 @@ static PyObject *
 wrap_setattr(PyObject *descr, PyObject *const *args, size_t nargsf,
              PyObject *kwnames)
 {
-    setattrofunc func = (setattrofunc)wrapped_func(descr);
-    int res;
-
-    if (!_PyArg_CheckPositional("__setattr__",
-                                PyVectorcall_NARGS(nargsf) - 1, 2, 2))
+    setattrofunc func = (setattrofunc)wrapped_func(descr, nargsf, kwnames,
+                                                   2, 2);
+    if (func == NULL) {
         return NULL;
-    if (!hackcheck(args[0], func, "__setattr__"))
+    }
+    if (!hackcheck(args[0], func, "__setattr__")) {
         return NULL;
-    res = (*func)(args[0], args[1] /* name */, args[2] /* value */);
-    if (res < 0)
+    }
+    if ((*func)(args[0], args[1] /* name */, args[2] /* value */) < 0) {
         return NULL;
+    }
     Py_RETURN_NONE;
 }
 
@@ -10361,16 +10354,17 @@ static PyObject *
 wrap_delattr(PyObject *descr, PyObject *const *args, size_t nargsf,
              PyObject *kwnames)
 {
-    setattrofunc func = (setattrofunc)wrapped_func(descr);
-    int res;
-
-    if (!check_num_args(nargsf, 1, 1))
+    setattrofunc func = (setattrofunc)wrapped_func(descr, nargsf, kwnames,
+                                                   1, 1);
+    if (func == NULL) {
         return NULL;
-    if (!hackcheck(args[0], func, "__delattr__"))
+    }
+    if (!hackcheck(args[0], func, "__delattr__")) {
         return NULL;
-    res = (*func)(args[0], args[1] /* name */, NULL);
-    if (res < 0)
+    }
+    if ((*func)(args[0], args[1] /* name */, NULL) < 0) {
         return NULL;
+    }
     Py_RETURN_NONE;
 }
 
@@ -10378,14 +10372,14 @@ static PyObject *
 wrap_hashfunc(PyObject *descr, PyObject *const *args, size_t nargsf,
               PyObject *kwnames)
 {
-    hashfunc func = (hashfunc)wrapped_func(descr);
-    Py_hash_t res;
-
-    if (!check_num_args(nargsf, 0, 0))
+    hashfunc func = (hashfunc)wrapped_func(descr, nargsf, kwnames, 0, 0);
+    if (func == NULL) {
         return NULL;
-    res = (*func)(args[0]);
-    if (res == -1 && PyErr_Occurred())
+    }
+    Py_hash_t res = (*func)(args[0]);
+    if (res == -1 && PyErr_Occurred()) {
         return NULL;
+    }
     return PyLong_FromSsize_t(res);
 }
 
@@ -10401,10 +10395,10 @@ static PyObject *
 wrap_del(PyObject *descr, PyObject *const *args, size_t nargsf,
          PyObject *kwnames)
 {
-    destructor func = (destructor)wrapped_func(descr);
-
-    if (!check_num_args(nargsf, 0, 0))
+    destructor func = (destructor)wrapped_func(descr, nargsf, kwnames, 0, 0);
+    if (func == NULL) {
         return NULL;
+    }
 
     (*func)(args[0]);
     Py_RETURN_NONE;
@@ -10412,12 +10406,12 @@ wrap_del(PyObject *descr, PyObject *const *args, size_t nargsf,
 
 static PyObject *
 wrap_richcmpfunc(PyObject *descr, PyObject *const *args, size_t nargsf,
-                 int op)
+                 PyObject *kwnames, int op)
 {
-    richcmpfunc func = (richcmpfunc)wrapped_func(descr);
-
-    if (!check_num_args(nargsf, 1, 1))
+    richcmpfunc func = (richcmpfunc)wrapped_func(descr, nargsf, kwnames, 1, 1);
+    if (func == NULL) {
         return NULL;
+    }
     return (*func)(args[0], args[1] /* other */, op);
 }
 
@@ -10427,7 +10421,7 @@ static PyObject * \
 richcmp_##NAME(PyObject *descr, PyObject *const *args, size_t nargsf, \
                PyObject *kwnames) \
 { \
-    return wrap_richcmpfunc(descr, args, nargsf, OP); \
+    return wrap_richcmpfunc(descr, args, nargsf, kwnames, OP); \
 }
 
 RICHCMP_WRAPPER(lt, Py_LT)
@@ -10441,14 +10435,14 @@ static PyObject *
 wrap_next(PyObject *descr, PyObject *const *args, size_t nargsf,
           PyObject *kwnames)
 {
-    unaryfunc func = (unaryfunc)wrapped_func(descr);
-    PyObject *res;
-
-    if (!check_num_args(nargsf, 0, 0))
+    unaryfunc func = (unaryfunc)wrapped_func(descr, nargsf, kwnames, 0, 0);
+    if (func == NULL) {
         return NULL;
-    res = (*func)(args[0]);
-    if (res == NULL && !PyErr_Occurred())
+    }
+    PyObject *res = (*func)(args[0]);
+    if (res == NULL && !PyErr_Occurred()) {
         PyErr_SetNone(PyExc_StopIteration);
+    }
     return res;
 }
 
@@ -10456,20 +10450,24 @@ static PyObject *
 wrap_descr_get(PyObject *descr, PyObject *const *args, size_t nargsf,
                PyObject *kwnames)
 {
-    descrgetfunc func = (descrgetfunc)wrapped_func(descr);
+    descrgetfunc func = (descrgetfunc)wrapped_func(descr, nargsf, kwnames,
+                                                   1, 2);
     Py_ssize_t nargs = PyVectorcall_NARGS(nargsf) - 1;
-    PyObject *obj;
     PyObject *type = NULL;
 
-    if (!_PyArg_CheckPositional("__get__", nargs, 1, 2))
+    if (func == NULL) {
         return NULL;
-    obj = args[1];
-    if (nargs == 2)
+    }
+    PyObject *obj = args[1];
+    if (nargs == 2) {
         type = args[2];
-    if (obj == Py_None)
+    }
+    if (obj == Py_None) {
         obj = NULL;
-    if (type == Py_None)
+    }
+    if (type == Py_None) {
         type = NULL;
+    }
     if (type == NULL && obj == NULL) {
         PyErr_SetString(PyExc_TypeError,
                         "__get__(None, None) is invalid");
@@ -10482,15 +10480,14 @@ static PyObject *
 wrap_descr_set(PyObject *descr, PyObject *const *args, size_t nargsf,
                PyObject *kwnames)
 {
-    descrsetfunc func = (descrsetfunc)wrapped_func(descr);
-    int ret;
-
-    if (!_PyArg_CheckPositional("__set__",
-                                PyVectorcall_NARGS(nargsf) - 1, 2, 2))
+    descrsetfunc func = (descrsetfunc)wrapped_func(descr, nargsf, kwnames,
+                                                   2, 2);
+    if (func == NULL) {
         return NULL;
-    ret = (*func)(args[0], args[1] /* instance */, args[2] /* value */);
-    if (ret < 0)
+    }
+    if ((*func)(args[0], args[1] /* instance */, args[2] /* value */) < 0) {
         return NULL;
+    }
     Py_RETURN_NONE;
 }
 
@@ -10498,14 +10495,14 @@ static PyObject *
 wrap_descr_delete(PyObject *descr, PyObject *const *args, size_t nargsf,
                   PyObject *kwnames)
 {
-    descrsetfunc func = (descrsetfunc)wrapped_func(descr);
-    int ret;
-
-    if (!check_num_args(nargsf, 1, 1))
+    descrsetfunc func = (descrsetfunc)wrapped_func(descr, nargsf, kwnames,
+                                                   1, 1);
+    if (func == NULL) {
         return NULL;
-    ret = (*func)(args[0], args[1] /* instance */, NULL);
-    if (ret < 0)
+    }
+    if ((*func)(args[0], args[1] /* instance */, NULL) < 0) {
         return NULL;
+    }
     Py_RETURN_NONE;
 }
 
@@ -10513,8 +10510,9 @@ static PyObject *
 wrap_buffer(PyObject *descr, PyObject *const *args, size_t nargsf,
             PyObject *kwnames)
 {
-    if (!_PyArg_CheckPositional("__buffer__",
-                                PyVectorcall_NARGS(nargsf) - 1, 1, 1)) {
+    getbufferproc func = (getbufferproc)wrapped_func(descr, nargsf, kwnames,
+                                                     1, 1);
+    if (func == NULL) {
         return NULL;
     }
     Py_ssize_t flags = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
@@ -10527,16 +10525,14 @@ wrap_buffer(PyObject *descr, PyObject *const *args, size_t nargsf,
         return NULL;
     }
 
-    return _PyMemoryView_FromBufferProc(args[0], (int)flags,
-                                        (getbufferproc)wrapped_func(descr));
+    return _PyMemoryView_FromBufferProc(args[0], (int)flags, func);
 }
 
 static PyObject *
 wrap_releasebuffer(PyObject *descr, PyObject *const *args, size_t nargsf,
                    PyObject *kwnames)
 {
-    if (!_PyArg_CheckPositional("__release_buffer__",
-                                PyVectorcall_NARGS(nargsf) - 1, 1, 1)) {
+    if (wrapped_func(descr, nargsf, kwnames, 1, 1) == NULL) {
         return NULL;
     }
     PyObject *arg = args[1];
