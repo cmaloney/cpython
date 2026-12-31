@@ -9,6 +9,7 @@
 #include "pycore_abstract.h"      // _PyObject_RealIsSubclass()
 #include "pycore_ceval.h"         // _Py_EnterRecursiveCall
 #include "pycore_exceptions.h"    // struct _Py_exc_state
+#include "pycore_fileutils.h"     // _Py_strerror()
 #include "pycore_initconfig.h"
 #include "pycore_modsupport.h"    // _PyArg_NoKeywords()
 #include "pycore_moduleobject.h"  // _PyModule_CAST()
@@ -53,7 +54,7 @@ PyBaseExceptionObject_CAST(PyObject *exc)
     return (PyBaseExceptionObject *)exc;
 }
 
-// Stands for text in args that is made when read.
+// Stands for text in args (and OSError.strerror) that is made when read.
 _Py_DECLARE_STR(exc_placeholder, "<exception text not made yet>");
 #define PLACEHOLDER ((PyObject *)&_Py_STR(exc_placeholder))
 
@@ -73,6 +74,21 @@ filled_args_lock_held(PyObject *op, PyObject *args)
         Py_XDECREF(msg);
         return filled;
     }
+#ifndef MS_WINDOWS
+    if (PyObject_TypeCheck(op, (PyTypeObject *)PyExc_OSError)) {
+        // From _PyErr_SetOSErrorFromErrno(). Not self->myerrno: it may have
+        // been assigned.
+        PyOSErrorObject *self = (PyOSErrorObject *)op;
+        PyObject *myerrno = PyTuple_GET_ITEM(args, 0);
+        PyObject *strerror = _Py_strerror(PyLong_AsInt(myerrno));
+        PyObject *filled = strerror ? _PyTuple_FromPair(myerrno, strerror) : NULL;
+        if (filled != NULL && self->strerror == PLACEHOLDER) {
+            self->strerror = Py_NewRef(strerror);
+        }
+        Py_XDECREF(strerror);
+        return filled;
+    }
+#endif
     return Py_NewRef(args);
 }
 
@@ -116,6 +132,58 @@ filled_member_set(PyObject *op, PyObject *value, void *member)
     }
     return PyMember_SetOne((char *)op, (PyMemberDef *)member, value);
 }
+
+#ifndef MS_WINDOWS
+void
+_PyErr_SetOSErrorFromErrno(PyThreadState *tstate, int code,
+                           PyObject *filename, PyObject *filename2)
+{
+    assert(code != 0);
+    PyObject *myerrno = PyLong_FromLong(code);
+    if (myerrno == NULL) {
+        return;
+    }
+    // As OSError_new(): the subclass for the error code.
+    PyTypeObject *type = (PyTypeObject *)PyExc_OSError;
+    struct _Py_exc_state *state = get_exc_state();
+    if (state->errnomap != NULL) {
+        PyObject *newtype = PyDict_GetItemWithError(state->errnomap, myerrno);
+        if (newtype != NULL) {
+            type = _PyType_CAST(newtype);
+        }
+        else if (_PyErr_Occurred(tstate)) {
+            Py_DECREF(myerrno);
+            return;
+        }
+    }
+    PyObject *args = _PyTuple_FromPair(myerrno, PLACEHOLDER);
+    if (args == NULL) {
+        Py_DECREF(myerrno);
+        return;
+    }
+    PyOSErrorObject *self = (PyOSErrorObject *)type->tp_alloc(type, 0);
+    if (self == NULL) {
+        Py_DECREF(args);
+        Py_DECREF(myerrno);
+        return;
+    }
+    // As OSError_new() and oserror_init() would with the arguments
+    // (code, strerror(code), filename, 0, filename2), except for the
+    // placeholder. tp_alloc zeroed the rest.
+    self->args = args;
+    self->written = -1;
+    self->myerrno = myerrno;
+    self->strerror = PLACEHOLDER;  // static, immortal
+    if (filename != NULL) {
+        self->filename = Py_NewRef(filename);
+        if (filename2 != NULL && filename2 != Py_None) {
+            self->filename2 = Py_NewRef(filename2);
+        }
+    }
+    _PyErr_SetObject(tstate, (PyObject *)type, (PyObject *)self);
+    Py_DECREF(self);
+}
+#endif
 
 void
 _PyErr_SetNoAttribute(PyThreadState *tstate, PyObject *obj, PyObject *name)
@@ -2441,6 +2509,9 @@ OSError_str(PyObject *op)
 {
     PyOSErrorObject *self = PyOSErrorObject_CAST(op);
     PyObject *res;
+    if (fill_placeholder(op) < 0) {
+        return NULL;
+    }
     /* Hold strong references: formatting may run arbitrary code
        which modifies the attributes. */
     PyObject *myerrno = Py_XNewRef(self->myerrno);
@@ -2510,6 +2581,9 @@ static PyObject *
 OSError_reduce(PyObject *op, PyObject *Py_UNUSED(ignored))
 {
     PyOSErrorObject *self = PyOSErrorObject_CAST(op);
+    if (fill_placeholder(op) < 0) {
+        return NULL;
+    }
     PyObject *args = self->args;
     PyObject *res = NULL;
 
@@ -2581,8 +2655,6 @@ OSError_written_set(PyObject *op, PyObject *arg, void *context)
 static PyMemberDef OSError_members[] = {
     {"errno", _Py_T_OBJECT, offsetof(PyOSErrorObject, myerrno), 0,
         PyDoc_STR("POSIX exception code")},
-    {"strerror", _Py_T_OBJECT, offsetof(PyOSErrorObject, strerror), 0,
-        PyDoc_STR("exception strerror")},
     {"filename", _Py_T_OBJECT, offsetof(PyOSErrorObject, filename), 0,
         PyDoc_STR("exception filename")},
     {"filename2", _Py_T_OBJECT, offsetof(PyOSErrorObject, filename2), 0,
@@ -2599,7 +2671,13 @@ static PyMethodDef OSError_methods[] = {
     {NULL}
 };
 
+static PyMemberDef OSError_strerror_member = {
+    "strerror", _Py_T_OBJECT, offsetof(PyOSErrorObject, strerror), 0
+};
+
 static PyGetSetDef OSError_getset[] = {
+    {"strerror", filled_member_get, filled_member_set,
+        PyDoc_STR("exception strerror"), &OSError_strerror_member},
     {"characters_written", OSError_written_get,
                            OSError_written_set, NULL},
     {NULL}

@@ -839,6 +839,10 @@ PyErr_SetFromErrnoWithFilenameObjects(PyObject *exc, PyObject *filenameObject, P
 #endif
 
 #ifndef MS_WINDOWS
+    if (i != 0 && exc == PyExc_OSError && filenameObject != Py_None) {
+        _PyErr_SetOSErrorFromErrno(tstate, i, filenameObject, filenameObject2);
+        return NULL;
+    }
     if (i != 0) {
         message = _Py_strerror(i);
     }

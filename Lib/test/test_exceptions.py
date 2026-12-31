@@ -3094,6 +3094,68 @@ class LazyTextTests(unittest.TestCase):
         BaseException.__init__(e, 'spam')
         self.assertEqual(e.args, ('spam',))
 
+        strerror = os.strerror(errno.ENOENT)
+        args = errno.ENOENT, strerror
+        _, e = self.missing_oserror()
+        self.assertEqual(BaseException.__str__(e), str(args))
+        _, e = self.missing_oserror()
+        self.assertEqual(BaseException.__reduce__(e)[1], args)
+        _, e = self.missing_oserror()
+        BaseException.__init__(e, 'spam')
+        self.assertEqual(e.args, ('spam',))
+        self.assertEqual(e.strerror, strerror)
+
+    def missing_oserror(self):
+        name = TESTFN + '-missing'
+        try:
+            os.stat(name)
+        except OSError as e:
+            return name, e
+        self.fail('no OSError')
+
+    def test_oserror(self):
+        name, e = self.missing_oserror()
+        strerror = os.strerror(errno.ENOENT)
+        self.assertIs(type(e), FileNotFoundError)
+        self.assertEqual(e.errno, errno.ENOENT)
+        self.assertEqual(e.strerror, strerror)
+        self.assertEqual(e.args, (errno.ENOENT, strerror))
+        self.assertEqual(e.filename, name)
+        self.assertIsNone(e.filename2)
+        self.assertEqual(str(e), "[Errno %d] %s: %r"
+                         % (errno.ENOENT, strerror, name))
+        for proto in range(pickle.HIGHEST_PROTOCOL + 1):
+            e2 = pickle.loads(pickle.dumps(e, proto))
+            self.assertIs(type(e2), FileNotFoundError)
+            self.assertEqual(e2.args, e.args)
+            self.assertEqual(e2.filename, e.filename)
+
+    def test_oserror_attributes_changed(self):
+        strerror = os.strerror(errno.ENOENT)
+        _, e = self.missing_oserror()
+        e.strerror = 'gone'
+        self.assertEqual(e.strerror, 'gone')
+        self.assertEqual(e.args, (errno.ENOENT, strerror))
+        _, e = self.missing_oserror()
+        e.errno = 99
+        self.assertEqual(e.errno, 99)
+        self.assertEqual(e.strerror, strerror)
+        self.assertEqual(e.args, (errno.ENOENT, strerror))
+        _, e = self.missing_oserror()
+        del e.strerror
+        self.assertIsNone(e.strerror)
+
+    def test_oserror_two_filenames(self):
+        src = TESTFN + '-missing'
+        try:
+            os.rename(src, src + '2')
+        except OSError as e:
+            exc = e
+        self.assertIs(type(exc), FileNotFoundError)
+        self.assertEqual(exc.filename, src)
+        self.assertEqual(exc.filename2, src + '2')
+        self.assertIn(repr(src + '2'), str(exc))
+
 
 if __name__ == '__main__':
     unittest.main()

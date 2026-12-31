@@ -72,16 +72,23 @@ extern void _PyErr_FiniTypes(PyInterpreterState *);
 
 /* Exception text made when read.
 
-   The message for a missing attribute is a placeholder string in args until
-   it is read (see _PyErr_SetNoAttribute()).
+   The message for a missing attribute, and the strerror of an OSError made
+   from errno, are a placeholder string in args until read (see
+   _PyErr_SetNoAttribute() and _PyErr_SetOSErrorFromErrno()).
 
-   Code reading it through the API sees no difference. Code that reads args
-   from the exception struct can see the placeholder. */
+   Code reading it through the API sees no difference. Code that reads args or
+   strerror from the exception struct can see the placeholder. */
 
 // Set AttributeError "'<type>' object has no attribute '<name>'", with its
 // name and obj attributes, making the message when it is read.
 extern void _PyErr_SetNoAttribute(PyThreadState *tstate, PyObject *obj,
                                   PyObject *name);
+// Set the OSError subclass for errno code (not 0; filename not None), as
+// PyErr_SetFromErrnoWithFilenameObjects(PyExc_OSError, ...) would, but make
+// strerror when it is read. Not on Windows.
+extern void _PyErr_SetOSErrorFromErrno(PyThreadState *tstate, int code,
+                                       PyObject *filename,
+                                       PyObject *filename2);
 
 
 /* other API */
