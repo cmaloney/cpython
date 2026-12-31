@@ -918,6 +918,7 @@ _PyUnicode_InitStaticStrings(PyInterpreterState *interp) {
         offsetof(struct _Py_global_strings, literals._py_gc._ascii.ob_base),
         offsetof(struct _Py_global_strings, literals._py_anon_null._ascii.ob_base),
         offsetof(struct _Py_global_strings, literals._py_anon_dictcomp._ascii.ob_base),
+        offsetof(struct _Py_global_strings, literals._py_exc_placeholder._ascii.ob_base),
         offsetof(struct _Py_global_strings, literals._py_anon_genexpr._ascii.ob_base),
         offsetof(struct _Py_global_strings, literals._py_anon_lambda._ascii.ob_base),
         offsetof(struct _Py_global_strings, literals._py_anon_listcomp._ascii.ob_base),

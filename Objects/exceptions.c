@@ -53,6 +53,92 @@ PyBaseExceptionObject_CAST(PyObject *exc)
     return (PyBaseExceptionObject *)exc;
 }
 
+// Stands for text in args that is made when read.
+_Py_DECLARE_STR(exc_placeholder, "<exception text not made yet>");
+#define PLACEHOLDER ((PyObject *)&_Py_STR(exc_placeholder))
+
+static PyObject *
+filled_args_lock_held(PyObject *op, PyObject *args)
+{
+    if (PyObject_TypeCheck(op, (PyTypeObject *)PyExc_AttributeError)) {
+        // From _PyErr_SetNoAttribute().
+        PyAttributeErrorObject *self = (PyAttributeErrorObject *)op;
+        if (self->obj == NULL || self->name == NULL) {
+            return Py_NewRef(args);  // being cleared by the GC
+        }
+        PyObject *msg = PyUnicode_FromFormat(
+            "'%.100s' object has no attribute '%U'",
+            Py_TYPE(self->obj)->tp_name, self->name);
+        PyObject *filled = msg ? PyTuple_Pack(1, msg) : NULL;
+        Py_XDECREF(msg);
+        return filled;
+    }
+    return Py_NewRef(args);
+}
+
+/* Replace the placeholder, if any. Everything that reads or replaces args,
+   or changes what the text is made from, calls this first. */
+static int
+fill_placeholder(PyObject *op)
+{
+    int res = 0;
+    Py_BEGIN_CRITICAL_SECTION(op);
+    PyObject *args = ((PyBaseExceptionObject *)op)->args;
+    Py_ssize_t n = args ? PyTuple_GET_SIZE(args) : 0;
+    if (n > 0 && PyTuple_GET_ITEM(args, n - 1) == PLACEHOLDER) {
+        PyObject *filled = filled_args_lock_held(op, args);
+        if (filled == NULL) {
+            res = -1;
+        }
+        else {
+            Py_SETREF(((PyBaseExceptionObject *)op)->args, filled);
+        }
+    }
+    Py_END_CRITICAL_SECTION();
+    return res;
+}
+
+// Accessors for the PyMemberDef in the closure.
+static PyObject *
+filled_member_get(PyObject *op, void *member)
+{
+    if (fill_placeholder(op) < 0) {
+        return NULL;
+    }
+    return PyMember_GetOne((const char *)op, (PyMemberDef *)member);
+}
+
+static int
+filled_member_set(PyObject *op, PyObject *value, void *member)
+{
+    if (fill_placeholder(op) < 0) {
+        return -1;
+    }
+    return PyMember_SetOne((char *)op, (PyMemberDef *)member, value);
+}
+
+void
+_PyErr_SetNoAttribute(PyThreadState *tstate, PyObject *obj, PyObject *name)
+{
+    PyObject *args = PyTuple_Pack(1, PLACEHOLDER);
+    if (args == NULL) {
+        return;
+    }
+    PyTypeObject *type = (PyTypeObject *)PyExc_AttributeError;
+    PyAttributeErrorObject *self = (PyAttributeErrorObject *)type->tp_alloc(type, 0);
+    if (self == NULL) {
+        Py_DECREF(args);
+        return;
+    }
+    // As AttributeError(message, name=name, obj=obj) would, except for the
+    // placeholder. tp_alloc zeroed the rest.
+    self->args = args;
+    self->name = Py_NewRef(name);
+    self->obj = Py_NewRef(obj);
+    _PyErr_SetObject(tstate, (PyObject *)type, (PyObject *)self);
+    Py_DECREF(self);
+}
+
 /*
  *    BaseException
  */
@@ -90,6 +176,9 @@ BaseException_init(PyObject *op, PyObject *args, PyObject *kwds)
     PyBaseExceptionObject *self = PyBaseExceptionObject_CAST(op);
     if (!_PyArg_NoKeywords(Py_TYPE(self)->tp_name, kwds))
         return -1;
+    if (fill_placeholder(op) < 0) {
+        return -1;
+    }
 
     Py_XSETREF(self->args, Py_NewRef(args));
     return 0;
@@ -176,6 +265,9 @@ static PyObject *
 BaseException_str_impl(PyBaseExceptionObject *self)
 /*[clinic end generated code: output=f9cf63c6d14a73fe input=cd946062d6786776]*/
 {
+    if (fill_placeholder((PyObject *)self) < 0) {
+        return NULL;
+    }
     switch (PyTuple_GET_SIZE(self->args)) {
     case 0:
         return Py_GetConstant(Py_CONSTANT_EMPTY_STR);
@@ -195,6 +287,9 @@ static PyObject *
 BaseException_repr_impl(PyBaseExceptionObject *self)
 /*[clinic end generated code: output=c885549a153a6007 input=20941168ad0ab577]*/
 {
+    if (fill_placeholder((PyObject *)self) < 0) {
+        return NULL;
+    }
     const char *name = _PyType_Name(Py_TYPE(self));
     if (PyTuple_GET_SIZE(self->args) == 1) {
         return PyUnicode_FromFormat("%s(%R)", name,
@@ -214,6 +309,9 @@ static PyObject *
 BaseException___reduce___impl(PyBaseExceptionObject *self)
 /*[clinic end generated code: output=af87c1247ef98748 input=283be5a10d9c964f]*/
 {
+    if (fill_placeholder((PyObject *)self) < 0) {
+        return NULL;
+    }
     if (self->args && self->dict)
         return PyTuple_Pack(3, Py_TYPE(self), self->args, self->dict);
     else
@@ -337,6 +435,9 @@ static PyObject *
 BaseException_args_get_impl(PyBaseExceptionObject *self)
 /*[clinic end generated code: output=e02e34e35cf4d677 input=64282386e4d7822d]*/
 {
+    if (fill_placeholder((PyObject *)self) < 0) {
+        return NULL;
+    }
     if (self->args == NULL) {
         Py_RETURN_NONE;
     }
@@ -353,6 +454,9 @@ static int
 BaseException_args_set_impl(PyBaseExceptionObject *self, PyObject *value)
 /*[clinic end generated code: output=331137e11d8f9e80 input=2400047ea5970a84]*/
 {
+    if (fill_placeholder((PyObject *)self) < 0) {
+        return -1;
+    }
     PyObject *seq;
     seq = PySequence_Tuple(value);
     if (!seq)
@@ -560,6 +664,9 @@ PyObject *
 PyException_GetArgs(PyObject *self)
 {
     PyObject *args;
+    if (fill_placeholder(self) < 0) {
+        PyErr_Clear();
+    }
     Py_BEGIN_CRITICAL_SECTION(self);
     args = Py_NewRef(PyBaseExceptionObject_CAST(self)->args);
     Py_END_CRITICAL_SECTION();
@@ -569,6 +676,9 @@ PyException_GetArgs(PyObject *self)
 void
 PyException_SetArgs(PyObject *self, PyObject *args)
 {
+    if (fill_placeholder(self) < 0) {
+        PyErr_Clear();
+    }
     Py_BEGIN_CRITICAL_SECTION(self);
     Py_INCREF(args);
     Py_XSETREF(PyBaseExceptionObject_CAST(self)->args, args);
@@ -2713,6 +2823,10 @@ AttributeError_str(PyObject *op)
     PyObject *arg;  // borrowed ref
     PyObject *obj = NULL, *name = NULL;
 
+    if (fill_placeholder(op) < 0) {
+        return NULL;
+    }
+
      /* .name and .obj are set automatically when attribute lookup fails, so
         synthesize a more informative message from them when the caller
         didn't supply a meaningful one of their own -- that is, when args is
@@ -2779,6 +2893,9 @@ static PyObject *
 AttributeError_getstate(PyObject *op, PyObject *Py_UNUSED(ignored))
 {
     PyAttributeErrorObject *self = PyAttributeErrorObject_CAST(op);
+    if (fill_placeholder(op) < 0) {
+        return NULL;
+    }
     PyObject *dict = self->dict;
     if (self->name || self->args) {
         dict = dict ? PyDict_Copy(dict) : PyDict_New();
@@ -2818,9 +2935,16 @@ AttributeError_reduce(PyObject *op, PyObject *Py_UNUSED(ignored))
     return return_value;
 }
 
-static PyMemberDef AttributeError_members[] = {
-    {"name", _Py_T_OBJECT, offsetof(PyAttributeErrorObject, name), 0, PyDoc_STR("attribute name")},
-    {"obj", _Py_T_OBJECT, offsetof(PyAttributeErrorObject, obj), 0, PyDoc_STR("object")},
+static PyMemberDef AttributeError_filled_members[] = {
+    {"name", _Py_T_OBJECT, offsetof(PyAttributeErrorObject, name), 0},
+    {"obj", _Py_T_OBJECT, offsetof(PyAttributeErrorObject, obj), 0},
+};
+
+static PyGetSetDef AttributeError_getset[] = {
+    {"name", filled_member_get, filled_member_set,
+        PyDoc_STR("attribute name"), &AttributeError_filled_members[0]},
+    {"obj", filled_member_get, filled_member_set,
+        PyDoc_STR("object"), &AttributeError_filled_members[1]},
     {NULL}  /* Sentinel */
 };
 
@@ -2832,8 +2956,8 @@ static PyMethodDef AttributeError_methods[] = {
 
 ComplexExtendsException(PyExc_Exception, AttributeError,
                         AttributeError, 0,
-                        AttributeError_methods, AttributeError_members,
-                        0, AttributeError_str, 0, "Attribute not found.");
+                        AttributeError_methods, 0,
+                        AttributeError_getset, AttributeError_str, 0, "Attribute not found.");
 
 /*
  *    SyntaxError extends Exception

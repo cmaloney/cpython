@@ -36,6 +36,7 @@ _PyStaticObjects_CheckAll(PyInterpreterState *interp) {
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_STR(defaults), ".defaults", 9);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_STR(dot_locals), ".<locals>", 9);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_STR(empty), "", 0);
+    _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_STR(exc_placeholder), "<exception text not made yet>", 29);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_STR(format), ".format", 7);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_STR(gc), "<GC>", 4);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_STR(generic_base), ".generic_base", 13);

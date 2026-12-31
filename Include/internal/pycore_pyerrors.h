@@ -70,6 +70,20 @@ extern PyStatus _PyErr_InitTypes(PyInterpreterState *);
 extern void _PyErr_FiniTypes(PyInterpreterState *);
 
 
+/* Exception text made when read.
+
+   The message for a missing attribute is a placeholder string in args until
+   it is read (see _PyErr_SetNoAttribute()).
+
+   Code reading it through the API sees no difference. Code that reads args
+   from the exception struct can see the placeholder. */
+
+// Set AttributeError "'<type>' object has no attribute '<name>'", with its
+// name and obj attributes, making the message when it is read.
+extern void _PyErr_SetNoAttribute(PyThreadState *tstate, PyObject *obj,
+                                  PyObject *name);
+
+
 /* other API */
 
 static inline PyObject* _PyErr_Occurred(PyThreadState *tstate)

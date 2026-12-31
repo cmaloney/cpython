@@ -3036,5 +3036,64 @@ class PEP626Tests(unittest.TestCase):
                 1/0
         self.lineno_after_raise(after_with, 1, 1)
 
+class LazyTextTests(unittest.TestCase):
+    # The text of some exceptions is made only when something reads it.
+    # Whatever reads it must see the same result.
+
+    def test_attributeerror(self):
+        class A:
+            pass
+        a = A()
+        try:
+            a.spam
+        except AttributeError as e:
+            exc = e
+        self.assertEqual(exc.args, ("'A' object has no attribute 'spam'",))
+        self.assertEqual(str(exc), "'A' object has no attribute 'spam'")
+        self.assertEqual(exc.name, 'spam')
+        self.assertIs(exc.obj, a)
+        self.assertIsNone(getattr(a, 'eggs', None))
+        self.assertFalse(hasattr(a, 'eggs'))
+        for proto in range(pickle.HIGHEST_PROTOCOL + 1):
+            exc2 = pickle.loads(pickle.dumps(exc, proto))
+            self.assertEqual(exc2.args, exc.args)
+            self.assertEqual(exc2.name, 'spam')
+
+    def test_attributeerror_attributes_changed(self):
+        # The message is the one for the original name and object.
+        msg = "'object' object has no attribute 'spam'"
+        for name, value in [('name', 'eggs'), ('name', None), ('obj', 1)]:
+            with self.subTest(name=name, value=value):
+                try:
+                    object().spam
+                except AttributeError as e:
+                    setattr(e, name, value)
+                    self.assertEqual(getattr(e, name), value)
+                    self.assertEqual(str(e), msg)
+                    self.assertEqual(e.args, (msg,))
+        for name in 'name', 'obj':
+            with self.subTest(name=name):
+                try:
+                    object().spam
+                except AttributeError as e:
+                    delattr(e, name)
+                    self.assertIsNone(getattr(e, name))
+                    self.assertEqual(str(e), msg)
+
+    def test_base_class_methods(self):
+        # These don't go through the overrides in the exception's class.
+        def missing():
+            try:
+                object().spam
+            except AttributeError as e:
+                return e
+        msg = "'object' object has no attribute 'spam'"
+        self.assertEqual(BaseException.__str__(missing()), msg)
+        self.assertEqual(BaseException.__reduce__(missing())[1], (msg,))
+        e = missing()
+        BaseException.__init__(e, 'spam')
+        self.assertEqual(e.args, ('spam',))
+
+
 if __name__ == '__main__':
     unittest.main()
