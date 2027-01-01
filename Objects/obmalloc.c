@@ -950,7 +950,9 @@ pymemallocator_eq(PyMemAllocatorEx *a, PyMemAllocatorEx *b)
 
 
 static const char*
-get_current_allocator_name_unlocked(void)
+allocator_name_unlocked(PyMemAllocatorEx *raw,
+                        PyMemAllocatorEx *mem,
+                        PyMemAllocatorEx *obj)
 {
     PyMemAllocatorEx malloc_alloc = MALLOC_ALLOC;
 #ifdef WITH_PYMALLOC
@@ -962,24 +964,24 @@ get_current_allocator_name_unlocked(void)
     PyMemAllocatorEx mimalloc_raw = MIMALLOC_RAWALLOC;
 #endif
 
-    if (pymemallocator_eq(&_PyMem_Raw, &malloc_alloc) &&
-        pymemallocator_eq(&_PyMem, &malloc_alloc) &&
-        pymemallocator_eq(&_PyObject, &malloc_alloc))
+    if (pymemallocator_eq(raw, &malloc_alloc) &&
+        pymemallocator_eq(mem, &malloc_alloc) &&
+        pymemallocator_eq(obj, &malloc_alloc))
     {
         return "malloc";
     }
 #ifdef WITH_PYMALLOC
-    if (pymemallocator_eq(&_PyMem_Raw, &malloc_alloc) &&
-        pymemallocator_eq(&_PyMem, &pymalloc) &&
-        pymemallocator_eq(&_PyObject, &pymalloc))
+    if (pymemallocator_eq(raw, &malloc_alloc) &&
+        pymemallocator_eq(mem, &pymalloc) &&
+        pymemallocator_eq(obj, &pymalloc))
     {
         return "pymalloc";
     }
 #endif
 #ifdef WITH_MIMALLOC
-    if (pymemallocator_eq(&_PyMem_Raw, &mimalloc_raw) &&
-        pymemallocator_eq(&_PyMem, &mimalloc) &&
-        pymemallocator_eq(&_PyObject, &mimalloc_obj))
+    if (pymemallocator_eq(raw, &mimalloc_raw) &&
+        pymemallocator_eq(mem, &mimalloc) &&
+        pymemallocator_eq(obj, &mimalloc_obj))
     {
         return "mimalloc";
     }
@@ -989,9 +991,9 @@ get_current_allocator_name_unlocked(void)
     PyMemAllocatorEx dbg_mem = PYDBGMEM_ALLOC;
     PyMemAllocatorEx dbg_obj = PYDBGOBJ_ALLOC;
 
-    if (pymemallocator_eq(&_PyMem_Raw, &dbg_raw) &&
-        pymemallocator_eq(&_PyMem, &dbg_mem) &&
-        pymemallocator_eq(&_PyObject, &dbg_obj))
+    if (pymemallocator_eq(raw, &dbg_raw) &&
+        pymemallocator_eq(mem, &dbg_mem) &&
+        pymemallocator_eq(obj, &dbg_obj))
     {
         /* Debug hooks installed */
         if (pymemallocator_eq(&_PyMem_Debug.raw.alloc, &malloc_alloc) &&
@@ -1018,6 +1020,12 @@ get_current_allocator_name_unlocked(void)
 #endif
     }
     return NULL;
+}
+
+static const char*
+get_current_allocator_name_unlocked(void)
+{
+    return allocator_name_unlocked(&_PyMem_Raw, &_PyMem, &_PyObject);
 }
 
 const char*
@@ -1183,15 +1191,27 @@ PyMem_GetAllocator(PyMemAllocatorDomain domain, PyMemAllocatorEx *allocator)
 Py_ssize_t _Py_freelist_limits[_Py_FREELIST_NSIZES];
 
 // Blocks kept on the freelists are reused without reaching the allocator,
-// so other hooks (tracemalloc, fault injection) would miss them: keep
-// blocks only with CPython's own allocators.  Returns 1 if the lists were
-// turned off: the caller then frees the calling thread's blocks (its
-// interpreter's, with the GIL), and other lists drain as they are used.
+// so other hooks (fault injection, profilers) would miss them: keep blocks
+// only with CPython's own allocators, or under tracemalloc, which only
+// wraps them and sees a kept block as still allocated.  Returns 1 if the
+// lists were turned off: the caller then frees the calling thread's blocks
+// (its interpreter's, with the GIL), and other lists drain as they are
+// used.
 static int
 freelists_update_unlocked(void)
 {
+    PyMemAllocatorEx *raw = &_PyMem_Raw, *mem = &_PyMem, *obj = &_PyObject;
+    if (raw->ctx == &_PyRuntime.tracemalloc.allocators.raw) {
+        raw = &_PyRuntime.tracemalloc.allocators.raw;
+    }
+    if (mem->ctx == &_PyRuntime.tracemalloc.allocators.mem) {
+        mem = &_PyRuntime.tracemalloc.allocators.mem;
+    }
+    if (obj->ctx == &_PyRuntime.tracemalloc.allocators.obj) {
+        obj = &_PyRuntime.tracemalloc.allocators.obj;
+    }
     int enabled = FREELISTS_ALLOWED
-                  && get_current_allocator_name_unlocked() != NULL;
+                  && allocator_name_unlocked(raw, mem, obj) != NULL;
 #ifndef Py_DEBUG
     // The debug hooks fill freed memory, but only debug builds do that to
     // kept blocks (_PyFreeList_CheckBlock()).
