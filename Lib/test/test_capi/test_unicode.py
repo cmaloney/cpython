@@ -733,7 +733,9 @@ class CAPITest(unittest.TestCase):
         max_ulonglong = 2 ** (8 * sizeof(c_ulonglong)) - 1
         check_format(str(max_ulonglong),
                      b'%llu', c_ulonglong(max_ulonglong))
-        PyUnicode_FromFormat(b'%p', c_void_p(-1))
+        self.assertEqual(int(PyUnicode_FromFormat(b'%p', c_void_p(-1)), 16),
+                         2 ** (8 * sizeof(c_void_p)) - 1)
+        self.assertEqual(int(PyUnicode_FromFormat(b'%p', c_void_p(0)), 16), 0)
 
         # test padding (width and/or precision)
         check_format('123',        b'%2i', c_int(123))

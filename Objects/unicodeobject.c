@@ -2680,6 +2680,75 @@ unicode_fromformat_write_wcstr(_PyUnicodeWriter *writer, const wchar_t *str,
     return res;
 }
 
+// Write an integer straight into the writer: 'conv' is one of "diouxX", and
+// 'value' is the absolute value.
+static int
+unicode_fromformat_write_int(_PyUnicodeWriter *writer, uintmax_t value,
+                             int negative, char conv,
+                             Py_ssize_t width, Py_ssize_t precision, int flags)
+{
+    const char *digits = (conv == 'X') ? "0123456789ABCDEF" : Py_hexdigits;
+    int shift = (conv == 'x' || conv == 'X') ? 4 : (conv == 'o') ? 3 : 0;
+
+    Py_ssize_t len = 1;
+    if (shift) {
+        for (uintmax_t v = value >> shift; v; v >>= shift) {
+            len++;
+        }
+    }
+    else {
+        for (uintmax_t v = value / 10; v; v /= 10) {
+            len++;
+        }
+    }
+
+    precision = Py_MAX(precision, len);
+    width = Py_MAX(width, precision + negative);
+    if ((flags & F_ZERO) && !(flags & F_LJUST)) {
+        precision = width - negative;
+    }
+
+    if (_PyUnicodeWriter_Prepare(writer, width, 127) == -1) {
+        return -1;
+    }
+    assert(_PyUnicodeWriter_CanWrite(writer));
+
+    // Fill the field from its end: spaces, digits, zeros, sign, spaces.
+    int kind = writer->kind;
+    void *data = writer->data;
+    Py_ssize_t start = writer->pos;
+    Py_ssize_t pos = start + width;
+    writer->pos = pos;
+    if (flags & F_LJUST) {
+        Py_ssize_t end = start + negative + precision;
+        while (pos > end) {
+            PyUnicode_WRITE(kind, data, --pos, ' ');
+        }
+    }
+    Py_ssize_t first = pos - precision;
+    if (shift) {
+        for (; len; len--, value >>= shift) {
+            PyUnicode_WRITE(kind, data, --pos,
+                            digits[value & ((1 << shift) - 1)]);
+        }
+    }
+    else {
+        for (; len; len--, value /= 10) {
+            PyUnicode_WRITE(kind, data, --pos, '0' + value % 10);
+        }
+    }
+    while (pos > first) {
+        PyUnicode_WRITE(kind, data, --pos, '0');
+    }
+    if (negative) {
+        PyUnicode_WRITE(kind, data, --pos, '-');
+    }
+    while (pos > start) {
+        PyUnicode_WRITE(kind, data, --pos, ' ');
+    }
+    return 0;
+}
+
 #define F_LONG 1
 #define F_LONGLONG 2
 #define F_SIZE 3
@@ -2691,7 +2760,6 @@ unicode_fromformat_arg(_PyUnicodeWriter *writer,
                        const char *f, va_list *vargs)
 {
     const char *p;
-    Py_ssize_t len;
     int flags = 0;
     Py_ssize_t width;
     Py_ssize_t precision;
@@ -2826,110 +2894,51 @@ unicode_fromformat_arg(_PyUnicodeWriter *writer,
     case 'd': case 'i':
     case 'o': case 'u': case 'x': case 'X':
     {
-        char buffer[_Py_MAX_INTMAX_CHARS];
-
-        // Fill buffer using sprinf, with one of many possible format
-        // strings, like "%llX" for `long long` in hexadecimal.
-        // The type/size is in `sizemod`; the format is in `*f`.
-
-        // Use macros with nested switches to keep the sprintf format strings
-        // as compile-time literals, avoiding warnings and maybe allowing
-        // optimizations.
-
-        // `SPRINT` macro does one sprintf
-        // Example usage: SPRINT("l", "X", unsigned long) expands to
-        // sprintf(buffer, "%" "l" "X", va_arg(*vargs, unsigned long))
-        #define SPRINT(SIZE_SPEC, FMT_CHAR, TYPE) \
-            sprintf(buffer, "%" SIZE_SPEC FMT_CHAR, va_arg(*vargs, TYPE))
-
-        // One inner switch to handle all format variants
-        #define DO_SPRINTS(SIZE_SPEC, SIGNED_TYPE, UNSIGNED_TYPE)             \
-            switch (*f) {                                                     \
-                case 'o': len = SPRINT(SIZE_SPEC, "o", UNSIGNED_TYPE); break; \
-                case 'u': len = SPRINT(SIZE_SPEC, "u", UNSIGNED_TYPE); break; \
-                case 'x': len = SPRINT(SIZE_SPEC, "x", UNSIGNED_TYPE); break; \
-                case 'X': len = SPRINT(SIZE_SPEC, "X", UNSIGNED_TYPE); break; \
-                default:  len = SPRINT(SIZE_SPEC, "d", SIGNED_TYPE); break;   \
+        uintmax_t value;
+        int negative = 0;
+        if (*f == 'd' || *f == 'i') {
+            intmax_t ivalue;
+            switch (sizemod) {
+                case F_LONG:     ivalue = va_arg(*vargs, long); break;
+                case F_LONGLONG: ivalue = va_arg(*vargs, long long); break;
+                case F_SIZE:     ivalue = va_arg(*vargs, Py_ssize_t); break;
+                case F_PTRDIFF:  ivalue = va_arg(*vargs, ptrdiff_t); break;
+                case F_INTMAX:   ivalue = va_arg(*vargs, intmax_t); break;
+                default:         ivalue = va_arg(*vargs, int); break;
             }
-
-        // Outer switch to handle all the sizes/types
-        switch (sizemod) {
-            case F_LONG:     DO_SPRINTS("l", long, unsigned long); break;
-            case F_LONGLONG: DO_SPRINTS("ll", long long, unsigned long long); break;
-            case F_SIZE:     DO_SPRINTS("z", Py_ssize_t, size_t); break;
-            case F_PTRDIFF:  DO_SPRINTS("t", ptrdiff_t, ptrdiff_t); break;
-            case F_INTMAX:   DO_SPRINTS("j", intmax_t, uintmax_t); break;
-            default:         DO_SPRINTS("", int, unsigned int); break;
+            negative = (ivalue < 0);
+            value = negative ? 0 - (uintmax_t)ivalue : (uintmax_t)ivalue;
         }
-        #undef SPRINT
-        #undef DO_SPRINTS
-
-        assert(len >= 1);
-
-        int sign = (buffer[0] == '-');
-        len -= sign;
-
-        precision = Py_MAX(precision, len);
-        width = Py_MAX(width, precision + sign);
-        if ((flags & F_ZERO) && !(flags & F_LJUST)) {
-            precision = width - sign;
+        else {
+            switch (sizemod) {
+                case F_LONG:     value = va_arg(*vargs, unsigned long); break;
+                case F_LONGLONG: value = va_arg(*vargs, unsigned long long); break;
+                case F_SIZE:     value = va_arg(*vargs, size_t); break;
+                case F_PTRDIFF:  value = (size_t)va_arg(*vargs, ptrdiff_t); break;
+                case F_INTMAX:   value = va_arg(*vargs, uintmax_t); break;
+                default:         value = va_arg(*vargs, unsigned int); break;
+            }
         }
-
-        Py_ssize_t spacepad = Py_MAX(width - precision - sign, 0);
-        Py_ssize_t zeropad = Py_MAX(precision - len, 0);
-
-        if (_PyUnicodeWriter_Prepare(writer, width, 127) == -1) {
+        if (unicode_fromformat_write_int(writer, value, negative, *f,
+                                         width, precision, flags) < 0)
             return NULL;
-        }
-        assert(_PyUnicodeWriter_CanWrite(writer));
-
-        if (spacepad && !(flags & F_LJUST)) {
-            if (PyUnicode_Fill(writer->buffer, writer->pos, spacepad, ' ') == -1)
-                return NULL;
-            writer->pos += spacepad;
-        }
-
-        if (sign) {
-            if (_PyUnicodeWriter_WriteChar(writer, '-') == -1)
-                return NULL;
-        }
-
-        if (zeropad) {
-            if (PyUnicode_Fill(writer->buffer, writer->pos, zeropad, '0') == -1)
-                return NULL;
-            writer->pos += zeropad;
-        }
-
-        if (_PyUnicodeWriter_WriteASCIIString(writer, &buffer[sign], len) < 0)
-            return NULL;
-
-        if (spacepad && (flags & F_LJUST)) {
-            if (PyUnicode_Fill(writer->buffer, writer->pos, spacepad, ' ') == -1)
-                return NULL;
-            writer->pos += spacepad;
-        }
         break;
     }
 
     case 'p':
     {
-        char number[_Py_MAX_INTMAX_CHARS];
-
-        len = sprintf(number, "%p", va_arg(*vargs, void*));
-        assert(len >= 0);
-
-        /* %p is ill-defined:  ensure leading 0x. */
-        if (number[1] == 'X')
-            number[1] = 'x';
-        else if (number[1] != 'x') {
-            memmove(number + 2, number,
-                    strlen(number) + 1);
-            number[0] = '0';
-            number[1] = 'x';
-            len += 2;
-        }
-
-        if (_PyUnicodeWriter_WriteASCIIString(writer, number, len) < 0)
+        uintptr_t value = (uintptr_t)va_arg(*vargs, void*);
+        if (_PyUnicodeWriter_WriteASCIIString(writer, "0x", 2) < 0)
+            return NULL;
+#ifdef MS_WINDOWS
+        // Same as printf("%p"): all the digits, in upper case.
+        int res = unicode_fromformat_write_int(writer, value, 0, 'X',
+                                               -1, 2 * sizeof(void*), 0);
+#else
+        int res = unicode_fromformat_write_int(writer, value, 0, 'x',
+                                               -1, -1, 0);
+#endif
+        if (res < 0)
             return NULL;
         break;
     }
