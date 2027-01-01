@@ -915,27 +915,38 @@ PyObject_Bytes(PyObject *v)
     return PyBytes_FromObject(v);
 }
 
+Py_ssize_t
+_PyFreeList_Clear(struct _Py_freelists *freelists, _Py_freelist_kind kind)
+{
+    Py_ssize_t n = 0;
+    for (size_t i = 0; i < _Py_FREELIST_NSIZES; i++) {
+        struct _Py_freelist *fl = &freelists->blocks[kind][i];
+        char *p;
+        while ((p = _PyFreeList_PopNoStats(fl)) != NULL) {
+            p -= _PyFreeList_LINK_OFFSET(kind);
+            _PyFreeList_Mark(kind, p, i, 1);
+            if (kind == _Py_FREELIST_MEM) {
+                PyMem_Free(p);
+            }
+            else {
+                PyObject_Free(p);
+            }
+            n++;
+        }
+    }
+    return n;
+}
+
 void
 _PyObject_ClearFreeLists(struct _Py_freelists *freelists, int is_finalization)
 {
     // In the free-threaded build, freelists are per-PyThreadState and cleared in PyThreadState_Clear()
     // In the default build, freelists are per-interpreter and cleared in finalize_interp_types()
     for (int kind = 0; kind < _Py_FREELIST_NKINDS; kind++) {
-        for (size_t i = 0; i < _Py_FREELIST_NSIZES; i++) {
-            struct _Py_freelist *fl = &freelists->blocks[kind][i];
-            char *p;
-            while ((p = _PyFreeList_PopNoStats(fl)) != NULL) {
-                p -= _PyFreeList_LINK_OFFSET(kind);
-                _PyFreeList_Mark(kind, p, i, 1);
-                if (kind == _Py_FREELIST_MEM) {
-                    PyMem_Free(p);
-                }
-                else {
-                    PyObject_Free(p);
-                }
-            }
-            if (is_finalization) {
-                fl->size = -1;
+        _PyFreeList_Clear(freelists, kind);
+        if (is_finalization) {
+            for (size_t i = 0; i < _Py_FREELIST_NSIZES; i++) {
+                freelists->blocks[kind][i].size = -1;
             }
         }
     }

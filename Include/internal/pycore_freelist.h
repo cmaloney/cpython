@@ -178,6 +178,9 @@ _PyFreeList_FreeBlock(_Py_freelist_kind kind, void *block, size_t size)
 }
 
 extern void _PyObject_ClearFreeLists(struct _Py_freelists *freelists, int is_finalization);
+// Frees the blocks kept on the lists of `kind`, returns how many there were.
+extern Py_ssize_t _PyFreeList_Clear(struct _Py_freelists *freelists,
+                                    _Py_freelist_kind kind);
 
 #ifdef __cplusplus
 }

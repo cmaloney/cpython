@@ -2061,6 +2061,17 @@ _Py_RunGC(PyThreadState *tstate)
     if (!gcstate->enabled) {
         return;
     }
+    // Blocks kept on the freelists still count as allocated: free them and
+    // take them off the count, as the collection may not be due yet.  Emptying
+    // the lists also keeps new objects closer together in memory, so that the
+    // next collections walk them faster.
+    struct gc_generation *young = &gcstate->generations[0];
+    Py_ssize_t kept = _PyFreeList_Clear(&tstate->interp->object_state.freelists,
+                                        _Py_FREELIST_GC);
+    young->count -= (int)Py_MIN(kept, (Py_ssize_t)young->count);
+    if (young->count <= young->threshold) {
+        return;
+    }
     gc_collect_main(tstate, GENERATION_AUTO, _Py_GC_REASON_HEAP);
 }
 
