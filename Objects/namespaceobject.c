@@ -2,6 +2,7 @@
 
 #include "Python.h"
 #include "pycore_modsupport.h"    // _PyArg_NoPositional()
+#include "pycore_unicodeformat.h" // _PyUnicode_FORMAT()
 #include "pycore_namespace.h"     // _PyNamespace_Type
 
 /*[clinic input]
@@ -134,7 +135,7 @@ namespace_repr(PyObject *ns)
 
             int has_key = PyDict_GetItemRef(d, key, &value);
             if (has_key == 1) {
-                item = PyUnicode_FromFormat("%U=%R", key, value);
+                item = _PyUnicode_FORMAT("%U=%R", key, value);
                 Py_DECREF(value);
                 if (item == NULL) {
                     loop_error = 1;

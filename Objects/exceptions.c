@@ -11,6 +11,7 @@
 #include "pycore_exceptions.h"    // struct _Py_exc_state
 #include "pycore_initconfig.h"
 #include "pycore_modsupport.h"    // _PyArg_NoKeywords()
+#include "pycore_unicodeformat.h" // _PyUnicode_FORMAT()
 #include "pycore_moduleobject.h"  // _PyModule_CAST()
 #include "pycore_object.h"
 #include "pycore_pyerrors.h"      // struct _PyErr_SetRaisedException
@@ -197,8 +198,8 @@ BaseException_repr_impl(PyBaseExceptionObject *self)
 {
     const char *name = _PyType_Name(Py_TYPE(self));
     if (PyTuple_GET_SIZE(self->args) == 1) {
-        return PyUnicode_FromFormat("%s(%R)", name,
-                                    PyTuple_GET_ITEM(self->args, 0));
+        return _PyUnicode_FORMAT("%s(%R)", name,
+                                 PyTuple_GET_ITEM(self->args, 0));
     }
     return PyUnicode_FromFormat("%s%R", name, self->args);
 }

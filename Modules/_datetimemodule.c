@@ -13,6 +13,7 @@
 #include "pycore_long.h"          // _PyLong_GetOne()
 #include "pycore_object.h"        // _PyObject_Init()
 #include "pycore_time.h"          // _PyTime_ObjectToTime_t()
+#include "pycore_unicodeformat.h" // _PyUnicode_FORMAT()
 #include "pycore_tuple.h"         // _PyTuple_FromPair
 #include "pycore_unicodeobject.h" // _PyUnicode_Copy()
 #include "pycore_initconfig.h"    // _PyStatus_OK()
@@ -3622,7 +3623,7 @@ static PyObject *
 date_repr(PyObject *op)
 {
     PyDateTime_Date *self = PyDate_CAST(op);
-    return PyUnicode_FromFormat("%s(%d, %d, %d)",
+    return _PyUnicode_FORMAT("%s(%d, %d, %d)",
                                 Py_TYPE(self)->tp_name,
                                 GET_YEAR(self), GET_MONTH(self), GET_DAY(self));
 }
@@ -3631,7 +3632,7 @@ static PyObject *
 date_isoformat(PyObject *op, PyObject *Py_UNUSED(dummy))
 {
     PyDateTime_Date *self = PyDate_CAST(op);
-    return PyUnicode_FromFormat("%04d-%02d-%02d",
+    return _PyUnicode_FORMAT("%04d-%02d-%02d",
                                 GET_YEAR(self), GET_MONTH(self), GET_DAY(self));
 }
 

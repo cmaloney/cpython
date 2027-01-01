@@ -11,6 +11,7 @@
 #include "pycore_long.h"          // _PyLong_IsNegative(), _PyLong_GetOne()
 #include "pycore_memoryobject.h"  // _PyMemoryView_FromBufferProc()
 #include "pycore_modsupport.h"    // _PyArg_NoKwnames()
+#include "pycore_unicodeformat.h" // _PyUnicode_FORMAT()
 #include "pycore_moduleobject.h"  // _PyModule_GetDef()
 #include "pycore_object.h"        // _PyType_HasFeature()
 #include "pycore_object_alloc.h"  // _PyObject_MallocWithType()
@@ -1544,7 +1545,7 @@ _PyType_GetFullyQualifiedName(PyTypeObject *type, char sep)
         && !_PyUnicode_Equal(module, &_Py_ID(builtins))
         && !_PyUnicode_Equal(module, &_Py_ID(__main__)))
     {
-        result = PyUnicode_FromFormat("%U%c%U", module, sep, qualname);
+        result = _PyUnicode_FORMAT("%U%c%U", module, sep, qualname);
     }
     else {
         result = Py_NewRef(qualname);
@@ -2371,10 +2372,10 @@ type_repr(PyObject *self)
 
     PyObject *result;
     if (mod != NULL && !_PyUnicode_Equal(mod, &_Py_ID(builtins))) {
-        result = PyUnicode_FromFormat("<class '%U.%U'>", mod, name);
+        result = _PyUnicode_FORMAT("<class '%U.%U'>", mod, name);
     }
     else {
-        result = PyUnicode_FromFormat("<class '%s'>", type->tp_name);
+        result = _PyUnicode_FORMAT("<class '%s'>", type->tp_name);
     }
     Py_XDECREF(mod);
     Py_DECREF(name);
@@ -7447,7 +7448,7 @@ object_repr(PyObject *self)
         return NULL;
     }
     if (mod != NULL && !_PyUnicode_Equal(mod, &_Py_ID(builtins)))
-        rtn = PyUnicode_FromFormat("<%U.%U object at %p>", mod, name, self);
+        rtn = _PyUnicode_FORMAT("<%U.%U object at %p>", mod, name, self);
     else
         rtn = PyUnicode_FromFormat("<%s object at %p>",
                                   type->tp_name, self);

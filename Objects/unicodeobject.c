@@ -57,6 +57,7 @@ OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 #include "pycore_pystate.h"       // _PyInterpreterState_GET()
 #include "pycore_ucnhash.h"       // _PyUnicode_Name_CAPI
 #include "pycore_unicodectype.h"  // _PyUnicode_IsXidStart
+#include "pycore_unicodeformat.h" // _PyUnicodeWriter_FormatInt()
 #include "pycore_unicodeobject.h" // struct _Py_unicode_state
 #include "pycore_unicodeobject_generated.h"  // _PyUnicode_InitStaticStrings()
 
@@ -2682,10 +2683,10 @@ unicode_fromformat_write_wcstr(_PyUnicodeWriter *writer, const wchar_t *str,
 
 // Write an integer straight into the writer: 'conv' is one of "diouxX", and
 // 'value' is the absolute value.
-static int
-unicode_fromformat_write_int(_PyUnicodeWriter *writer, uintmax_t value,
-                             int negative, char conv,
-                             Py_ssize_t width, Py_ssize_t precision, int flags)
+int
+_PyUnicodeWriter_FormatInt(_PyUnicodeWriter *writer, uintmax_t value,
+                           int negative, char conv,
+                           Py_ssize_t width, Py_ssize_t precision, int flags)
 {
     const char *digits = (conv == 'X') ? "0123456789ABCDEF" : Py_hexdigits;
     int shift = (conv == 'x' || conv == 'X') ? 4 : (conv == 'o') ? 3 : 0;
@@ -2747,6 +2748,50 @@ unicode_fromformat_write_int(_PyUnicodeWriter *writer, uintmax_t value,
         PyUnicode_WRITE(kind, data, --pos, ' ');
     }
     return 0;
+}
+
+int
+_PyUnicodeWriter_FormatPointer(_PyUnicodeWriter *writer, void *ptr)
+{
+    uintptr_t value = (uintptr_t)ptr;
+    if (_PyUnicodeWriter_WriteASCIIString(writer, "0x", 2) < 0) {
+        return -1;
+    }
+#ifdef MS_WINDOWS
+    // Same as printf("%p"): all the digits, in upper case.
+    return _PyUnicodeWriter_FormatInt(writer, value, 0, 'X',
+                                      -1, 2 * sizeof(void*), 0);
+#else
+    return _PyUnicodeWriter_FormatInt(writer, value, 0, 'x', -1, -1, 0);
+#endif
+}
+
+int
+_PyUnicodeWriter_FormatUTF8(_PyUnicodeWriter *writer, const char *str,
+                            Py_ssize_t precision)
+{
+    return unicode_fromformat_write_utf8(writer, str, -1, precision, 0);
+}
+
+int
+_PyUnicodeWriter_FormatObject(_PyUnicodeWriter *writer, PyObject *obj,
+                              char conv)
+{
+    assert(obj != NULL);
+    PyObject *str = (conv == 'R') ? PyObject_Repr(obj) : PyObject_Str(obj);
+    if (str == NULL) {
+        return -1;
+    }
+    int res = _PyUnicodeWriter_WriteStr(writer, str);
+    Py_DECREF(str);
+    return res;
+}
+
+int
+_PyUnicode_BadFormat(void)
+{
+    PyErr_SetString(PyExc_SystemError, "invalid format string");
+    return -1;
 }
 
 #define F_LONG 1
@@ -2919,26 +2964,15 @@ unicode_fromformat_arg(_PyUnicodeWriter *writer,
                 default:         value = va_arg(*vargs, unsigned int); break;
             }
         }
-        if (unicode_fromformat_write_int(writer, value, negative, *f,
-                                         width, precision, flags) < 0)
+        if (_PyUnicodeWriter_FormatInt(writer, value, negative, *f,
+                                       width, precision, flags) < 0)
             return NULL;
         break;
     }
 
     case 'p':
     {
-        uintptr_t value = (uintptr_t)va_arg(*vargs, void*);
-        if (_PyUnicodeWriter_WriteASCIIString(writer, "0x", 2) < 0)
-            return NULL;
-#ifdef MS_WINDOWS
-        // Same as printf("%p"): all the digits, in upper case.
-        int res = unicode_fromformat_write_int(writer, value, 0, 'X',
-                                               -1, 2 * sizeof(void*), 0);
-#else
-        int res = unicode_fromformat_write_int(writer, value, 0, 'x',
-                                               -1, -1, 0);
-#endif
-        if (res < 0)
+        if (_PyUnicodeWriter_FormatPointer(writer, va_arg(*vargs, void*)) < 0)
             return NULL;
         break;
     }

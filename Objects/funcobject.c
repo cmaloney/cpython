@@ -6,6 +6,7 @@
 #include "pycore_function.h"      // _PyFunction_Vectorcall
 #include "pycore_long.h"          // _PyLong_GetOne()
 #include "pycore_modsupport.h"    // _PyArg_NoKeywords()
+#include "pycore_unicodeformat.h" // _PyUnicode_FORMAT()
 #include "pycore_object.h"        // _PyObject_GC_UNTRACK()
 #include "pycore_object_deferred.h" // _PyObject_SetDeferredRefcount()
 #include "pycore_optimizer.h"       // _Py_Executors_InvalidateDependency()
@@ -1151,7 +1152,7 @@ func_repr(PyObject *self)
 {
     PyFunctionObject *op = _PyFunction_CAST(self);
     PyObject *qualname = FT_ATOMIC_LOAD_PTR_ACQUIRE(op->func_qualname);
-    return PyUnicode_FromFormat("<function %U at %p>", qualname, op);
+    return _PyUnicode_FORMAT("<function %U at %p>", qualname, op);
 }
 
 static int
