@@ -119,9 +119,16 @@ maybe_small_long(PyLongObject *v)
         if (PyErr_CheckSignals()) PyTryBlock    \
     } while(0)
 
-/* Normalize (remove leading zeros from) an int object.
-   Doesn't attempt to free the storage--in most cases, due to the nature
-   of the algorithms used, this could save at most be one word anyway. */
+// The memory of an int, in whole words.
+#define LONG_SIZE(ndigits) \
+    _Py_SIZE_ROUND_UP(offsetof(PyLongObject, long_value.ob_digit) \
+                      + (ndigits) * sizeof(digit), SIZEOF_VOID_P)
+
+/* Normalize (remove leading zeros from) an int object.  Most algorithms
+   save at most a word or two, but if the storage is more than twice what
+   the int needs, shrink it.  Returns the int, which moves only if nothing
+   else refers to it (_PyLong_GCD() keeps reusing the storage it
+   normalizes). */
 
 static PyLongObject *
 long_normalize(PyLongObject *v)
@@ -137,6 +144,27 @@ long_normalize(PyLongObject *v)
         }
         else {
             _PyLong_SetDigitCount(v, i);
+        }
+        size_t size = LONG_SIZE(Py_MAX(i, 1));
+        if (LONG_SIZE(j) > 2 * size
+            && _PyObject_IsUniquelyReferenced((PyObject *)v))
+        {
+            // Moving the int: tell the ref tracers, as _PyBytes_Resize does.
+#ifdef Py_TRACE_REFS
+            _Py_ForgetReference((PyObject *)v);
+#endif
+            _PyReftracerTrack((PyObject *)v, PyRefTracer_DESTROY);
+            PyLongObject *w = PyObject_Realloc(v, size);
+            if (w == NULL) {
+#ifdef Py_TRACE_REFS
+                _Py_AddToAllObjects((PyObject *)v);
+#endif
+                _PyReftracerTrack((PyObject *)v, PyRefTracer_CREATE);
+            }
+            else {
+                v = w;
+                _Py_NewReferenceNoTotal((PyObject *)v);
+            }
         }
     }
     return v;
@@ -3261,7 +3289,7 @@ PyLong_FromString(const char *str, char **pend, int base)
     }
 
     /* Set sign and normalize */
-    long_normalize(z);
+    z = long_normalize(z);
     z = maybe_small_long(z);
     if (sign < 0) {
         _PyLong_Negate(&z);
@@ -5082,7 +5110,7 @@ long_true_divide(PyObject *v, PyObject *w)
             if (a->long_value.ob_digit[--shift_digits])
                 inexact = 1;
     }
-    long_normalize(x);
+    x = long_normalize(x);
     x_size = _PyLong_SignedDigitCount(x);
 
     /* x //= b. If the remainder is nonzero, set inexact.  We own the only
@@ -5090,7 +5118,7 @@ long_true_divide(PyObject *v, PyObject *w)
     if (b_size == 1) {
         digit rem = inplace_divrem1(x->long_value.ob_digit, x->long_value.ob_digit, x_size,
                               b->long_value.ob_digit[0]);
-        long_normalize(x);
+        x = long_normalize(x);
         if (rem)
             inexact = 1;
     }
