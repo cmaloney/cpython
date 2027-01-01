@@ -1192,10 +1192,13 @@ freelists_update_unlocked(void)
 {
     int enabled = FREELISTS_ALLOWED
                   && get_current_allocator_name_unlocked() != NULL;
-    // The debug hooks fill freed memory, but nothing does that to kept blocks.
+#ifndef Py_DEBUG
+    // The debug hooks fill freed memory, but only debug builds do that to
+    // kept blocks (_PyFreeList_CheckBlock()).
     if (_PyMem_DebugEnabled()) {
         enabled = 0;
     }
+#endif
     if (enabled == (_Py_freelist_limits[1] != 0)) {
         return 0;
     }
@@ -1205,6 +1208,49 @@ freelists_update_unlocked(void)
     }
     return !enabled;
 }
+
+#ifdef _Py_FREELIST_CHECKED
+// Marks the body of a block kept on list `index` of `kind` as freed, or
+// as freshly allocated when it is reused (`reuse`).  The debug build fills
+// it with PYMEM_DEADBYTE, and on reuse checks the fill and refills it with
+// PYMEM_CLEANBYTE, as the debug allocator does.  The link word is left
+// alone, and in the free-threaded build all that comes before ob_type too,
+// as mimalloc does: other threads may still read a freed object's reference
+// count or briefly change it, and the GC reads ob_gc_bits of every block.
+void
+_PyFreeList_CheckBlock(_Py_freelist_kind kind, void *block, size_t index,
+                       int reuse)
+{
+    unsigned char *p = block;
+    size_t start = _PyFreeList_LINK_OFFSET(kind) + sizeof(void *);
+#ifdef Py_GIL_DISABLED
+    if (kind != _Py_FREELIST_MEM) {
+        start = _PyFreeList_LINK_OFFSET(kind) + offsetof(PyObject, ob_type);
+    }
+#endif
+    size_t end = index * _Py_FREELIST_GRAIN;
+    assert(start <= end);
+#ifndef Py_GIL_DISABLED
+    // The reference count, before the link of a _Py_FREELIST_OBJECT block.
+    memset(p, reuse ? PYMEM_CLEANBYTE : PYMEM_DEADBYTE,
+           _PyFreeList_LINK_OFFSET(kind));
+#endif
+    if (!reuse) {
+        memset(p + start, PYMEM_DEADBYTE, end - start);
+        return;
+    }
+    for (size_t i = start; i < end; i++) {
+        if (p[i] != PYMEM_DEADBYTE) {
+            fprintf(stderr, "Debug memory block at address p=%p: a block of "
+                    "%zu bytes kept on a freelist was written to at offset "
+                    "%zu after it was freed\n", block, end, i);
+            Py_FatalError("write to a freed object kept on a freelist");
+        }
+    }
+    // Like the debug allocator does with new memory.
+    memset(p + start, PYMEM_CLEANBYTE, end - start);
+}
+#endif
 
 void
 PyMem_SetAllocator(PyMemAllocatorDomain domain, PyMemAllocatorEx *allocator)

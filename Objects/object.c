@@ -979,6 +979,7 @@ _PyObject_ClearFreeLists(struct _Py_freelists *freelists, int is_finalization)
             char *p;
             while ((p = _PyFreeList_PopNoStats(fl)) != NULL) {
                 p -= _PyFreeList_LINK_OFFSET(kind);
+                _PyFreeList_Mark(kind, p, i, 1);
                 if (kind == _Py_FREELIST_MEM) {
                     PyMem_Free(p);
                 }
