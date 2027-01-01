@@ -97,10 +97,18 @@ _PyFreeList_Index(size_t size)
     return (size + _Py_FREELIST_GRAIN - 1) / _Py_FREELIST_GRAIN;
 }
 
-#ifdef Py_DEBUG
-// Debug builds mark kept blocks as freed and reused blocks as new, so that
-// use of a freed object is caught (obmalloc.c).
-#  define _Py_FREELIST_CHECKED
+#if defined(Py_DEBUG) || defined(_Py_ADDRESS_SANITIZER) \
+    || defined(_Py_MEMORY_SANITIZER)
+// Debug and sanitizer builds mark kept blocks as freed and reused blocks
+// as new, so that use of a freed object is caught (obmalloc.c).
+#  define _Py_FREELIST_CHECKED 1
+#elif defined(WITH_VALGRIND)
+// Other builds configured --with-valgrind mark them only while running on
+// Valgrind (set before any block is kept).
+extern int _Py_freelist_on_valgrind;
+#  define _Py_FREELIST_CHECKED _Py_freelist_on_valgrind
+#endif
+#ifdef _Py_FREELIST_CHECKED
 extern void _PyFreeList_CheckBlock(_Py_freelist_kind kind, void *block,
                                    size_t index, int reuse);
 #endif
@@ -111,7 +119,9 @@ static inline void
 _PyFreeList_Mark(_Py_freelist_kind kind, void *block, size_t index, int reuse)
 {
 #ifdef _Py_FREELIST_CHECKED
-    _PyFreeList_CheckBlock(kind, block, index, reuse);
+    if (_Py_FREELIST_CHECKED) {
+        _PyFreeList_CheckBlock(kind, block, index, reuse);
+    }
 #endif
 }
 

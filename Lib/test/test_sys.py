@@ -1219,10 +1219,8 @@ class SysModuleTest(unittest.TestCase):
         if sys.platform != "win32":
             with_pymalloc = sysconfig.get_config_var("WITH_PYMALLOC")
             with_sanitizer = support.check_sanitizer(address=True, memory=True)
-            # ASan and MSan builds default to malloc, even with pymalloc,
-            # and keep no freelists.
-            if not with_sanitizer:
-                self.assertIn(b"free PyObject blocks", err)
+            self.assertIn(b"free PyObject blocks", err)
+            # ASan and MSan builds default to malloc, even with pymalloc.
             if with_pymalloc and not with_sanitizer:
                 self.assertIn(b'Small block threshold', err)
 

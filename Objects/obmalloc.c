@@ -1180,15 +1180,22 @@ PyMem_GetAllocator(PyMemAllocatorDomain domain, PyMemAllocatorEx *allocator)
 
 /* Size-class freelists (pycore_freelist.h) */
 
-#if defined(_Py_ADDRESS_SANITIZER) || defined(_Py_MEMORY_SANITIZER)
-// Reused blocks would hide use-after-free bugs from the sanitizer.
-#  define FREELISTS_ALLOWED 0
-#else
-#  define FREELISTS_ALLOWED 1
+#ifdef _Py_ADDRESS_SANITIZER
+#  include <sanitizer/asan_interface.h>
+#endif
+#ifdef _Py_MEMORY_SANITIZER
+#  include <sanitizer/msan_interface.h>
+#endif
+#ifdef WITH_VALGRIND
+#  include <valgrind/valgrind.h>
+#  include <valgrind/memcheck.h>
 #endif
 
 // All zero until the main interpreter starts (_PyMem_init_obmalloc()).
 Py_ssize_t _Py_freelist_limits[_Py_FREELIST_NSIZES];
+#ifdef WITH_VALGRIND
+int _Py_freelist_on_valgrind;   // See pycore_freelist.h.
+#endif
 
 // Blocks kept on the freelists are reused without reaching the allocator,
 // so other hooks (fault injection, profilers) would miss them: keep blocks
@@ -1210,13 +1217,18 @@ freelists_update_unlocked(void)
     if (obj->ctx == &_PyRuntime.tracemalloc.allocators.obj) {
         obj = &_PyRuntime.tracemalloc.allocators.obj;
     }
-    int enabled = FREELISTS_ALLOWED
-                  && allocator_name_unlocked(raw, mem, obj) != NULL;
+    int enabled = (allocator_name_unlocked(raw, mem, obj) != NULL);
 #ifndef Py_DEBUG
     // The debug hooks fill freed memory, but only debug builds do that to
     // kept blocks (_PyFreeList_CheckBlock()).
     if (_PyMem_DebugEnabled()) {
         enabled = 0;
+    }
+#endif
+#ifdef WITH_VALGRIND
+    // Before any block is kept: Valgrind then sees kept blocks as freed.
+    if (RUNNING_ON_VALGRIND) {
+        _Py_freelist_on_valgrind = 1;
     }
 #endif
     if (enabled == (_Py_freelist_limits[1] != 0)) {
@@ -1231,12 +1243,15 @@ freelists_update_unlocked(void)
 
 #ifdef _Py_FREELIST_CHECKED
 // Marks the body of a block kept on list `index` of `kind` as freed, or
-// as freshly allocated when it is reused (`reuse`).  The debug build fills
-// it with PYMEM_DEADBYTE, and on reuse checks the fill and refills it with
-// PYMEM_CLEANBYTE, as the debug allocator does.  The link word is left
-// alone, and in the free-threaded build all that comes before ob_type too,
-// as mimalloc does: other threads may still read a freed object's reference
-// count or briefly change it, and the GC reads ob_gc_bits of every block.
+// as freshly allocated when it is reused (`reuse`), for the tools this
+// build has.  The debug build fills it with PYMEM_DEADBYTE, and on reuse
+// checks the fill and refills it with PYMEM_CLEANBYTE, as the debug
+// allocator does.  ASan poisons it and Valgrind sees it as no-access while
+// it is kept.  Other builds mark a reused block as uninitialized for MSan
+// and Valgrind.  The link word is left alone, and in the free-threaded
+// build all that comes before ob_type too, as mimalloc does: other threads
+// may still read a freed object's reference count or briefly change it, and
+// the GC reads ob_gc_bits of every block.
 void
 _PyFreeList_CheckBlock(_Py_freelist_kind kind, void *block, size_t index,
                        int reuse)
@@ -1256,9 +1271,24 @@ _PyFreeList_CheckBlock(_Py_freelist_kind kind, void *block, size_t index,
            _PyFreeList_LINK_OFFSET(kind));
 #endif
     if (!reuse) {
+#ifdef Py_DEBUG
         memset(p + start, PYMEM_DEADBYTE, end - start);
+#endif
+#ifdef _Py_ADDRESS_SANITIZER
+        __asan_poison_memory_region(p + start, end - start);
+#endif
+#ifdef WITH_VALGRIND
+        VALGRIND_MAKE_MEM_NOACCESS(p + start, end - start);
+#endif
         return;
     }
+#ifdef _Py_ADDRESS_SANITIZER
+    __asan_unpoison_memory_region(p + start, end - start);
+#endif
+#ifdef Py_DEBUG
+#  ifdef WITH_VALGRIND
+    VALGRIND_MAKE_MEM_DEFINED(p + start, end - start);
+#  endif
     for (size_t i = start; i < end; i++) {
         if (p[i] != PYMEM_DEADBYTE) {
             fprintf(stderr, "Debug memory block at address p=%p: a block of "
@@ -1269,6 +1299,14 @@ _PyFreeList_CheckBlock(_Py_freelist_kind kind, void *block, size_t index,
     }
     // Like the debug allocator does with new memory.
     memset(p + start, PYMEM_CLEANBYTE, end - start);
+#else
+#  ifdef _Py_MEMORY_SANITIZER
+    __msan_allocated_memory(p + start, end - start);
+#  endif
+#  ifdef WITH_VALGRIND
+    VALGRIND_MAKE_MEM_UNDEFINED(p + start, end - start);
+#  endif
+#endif
 }
 #endif
 
