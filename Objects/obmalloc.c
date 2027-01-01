@@ -2,6 +2,7 @@
 
 #include "Python.h"
 #include "pycore_ceval.h"
+#include "pycore_freelist.h"      // _Py_freelist_limits
 #include "pycore_interp.h"        // _PyInterpreterState_HasFeature
 #include "pycore_mmap.h"          // _PyAnnotateMemoryMap()
 #include "pycore_object.h"        // _PyDebugAllocatorStats() definition
@@ -1169,12 +1170,52 @@ PyMem_GetAllocator(PyMemAllocatorDomain domain, PyMemAllocatorEx *allocator)
     PyMutex_Unlock(&ALLOCATORS_MUTEX);
 }
 
+/* Size-class freelists (pycore_freelist.h) */
+
+#if defined(_Py_ADDRESS_SANITIZER) || defined(_Py_MEMORY_SANITIZER)
+// Reused blocks would hide use-after-free bugs from the sanitizer.
+#  define FREELISTS_ALLOWED 0
+#else
+#  define FREELISTS_ALLOWED 1
+#endif
+
+// All zero until the main interpreter starts (_PyMem_init_obmalloc()).
+Py_ssize_t _Py_freelist_limits[_Py_FREELIST_NSIZES];
+
+// Blocks kept on the freelists are reused without reaching the allocator,
+// so other hooks (tracemalloc, fault injection) would miss them: keep
+// blocks only with CPython's own allocators.  Returns 1 if the lists were
+// turned off: the caller then frees the calling thread's blocks (its
+// interpreter's, with the GIL), and other lists drain as they are used.
+static int
+freelists_update_unlocked(void)
+{
+    int enabled = FREELISTS_ALLOWED
+                  && get_current_allocator_name_unlocked() != NULL;
+    // The debug hooks fill freed memory, but nothing does that to kept blocks.
+    if (_PyMem_DebugEnabled()) {
+        enabled = 0;
+    }
+    if (enabled == (_Py_freelist_limits[1] != 0)) {
+        return 0;
+    }
+    for (size_t i = 1; i < _Py_FREELIST_NSIZES; i++) {
+        _Py_atomic_store_ssize_relaxed(&_Py_freelist_limits[i], enabled
+            ? (Py_ssize_t)(_Py_FREELIST_BYTES / (i * _Py_FREELIST_GRAIN)) : 0);
+    }
+    return !enabled;
+}
+
 void
 PyMem_SetAllocator(PyMemAllocatorDomain domain, PyMemAllocatorEx *allocator)
 {
     PyMutex_Lock(&ALLOCATORS_MUTEX);
     set_allocator_unlocked(domain, allocator);
+    int turned_off = freelists_update_unlocked();
     PyMutex_Unlock(&ALLOCATORS_MUTEX);
+    if (turned_off && _PyThreadState_GET() != NULL) {
+        _PyObject_ClearFreeLists(_Py_freelists_GET(), 0);
+    }
 }
 
 void
@@ -3602,6 +3643,11 @@ init_obmalloc_pools(PyInterpreterState *interp)
 
 int _PyMem_init_obmalloc(PyInterpreterState *interp)
 {
+    if (_Py_IsMainInterpreter(interp)) {
+        PyMutex_Lock(&ALLOCATORS_MUTEX);
+        (void)freelists_update_unlocked();   // nothing kept yet
+        PyMutex_Unlock(&ALLOCATORS_MUTEX);
+    }
 #ifdef WITH_PYMALLOC
     /* Initialize obmalloc, but only for subinterpreters,
        since the main interpreter is initialized statically. */

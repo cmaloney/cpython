@@ -15,6 +15,7 @@
 #include "pycore_pystate.h"       // _PyThreadState_GET()
 #include "pycore_tstate.h"        // _PyThreadStateImpl
 #include "pycore_tuple.h"         // _PyTuple_MaybeUntrack()
+#include "pycore_typeobject.h"    // _PyType_SetFlags()
 #include "pycore_weakref.h"       // _PyWeakref_ClearRef()
 
 #include "pydtrace.h"
@@ -343,10 +344,12 @@ op_from_block(void *block, void *arg, bool include_frozen)
         return NULL;
     }
     PyObject *op = (PyObject *)((char*)block + a->offset);
-    assert(PyObject_IS_GC(op));
+    // A block kept on the freelists is untracked, and its type may have
+    // been freed since, so test the bits before reading the type.
     if (!_PyObject_GC_IS_TRACKED(op)) {
         return NULL;
     }
+    assert(PyObject_IS_GC(op));
     if (!include_frozen && gc_is_frozen(op)) {
         return NULL;
     }
@@ -362,7 +365,7 @@ op_from_block_all_gc(void *block, void *arg)
         return NULL;
     }
     PyObject *op = (PyObject *)((char*)block + a->offset);
-    assert(PyObject_IS_GC(op));
+    assert(!_PyObject_GC_IS_TRACKED(op) || PyObject_IS_GC(op));
     return op;
 }
 
@@ -2781,7 +2784,8 @@ gc_alloc(PyTypeObject *tp, size_t basicsize, size_t presize)
         return _PyErr_NoMemory(tstate);
     }
     size_t size = presize + basicsize;
-    char *mem = _PyObject_MallocWithType(tp, size);
+    int reused;
+    char *mem = _PyObject_AllocWithType(tp, size, &reused);
     if (mem == NULL) {
         return _PyErr_NoMemory(tstate);
     }
@@ -2790,7 +2794,9 @@ gc_alloc(PyTypeObject *tp, size_t basicsize, size_t presize)
         ((PyObject **)mem)[1] = NULL;
     }
     PyObject *op = (PyObject *)(mem + presize);
-    record_allocation(tstate);
+    if (!reused) {
+        record_allocation(tstate);
+    }
     return op;
 }
 
@@ -2837,6 +2843,8 @@ PyUnstable_Object_GC_NewWithExtraData(PyTypeObject *tp, size_t extra_size)
 {
     size_t presize = _PyType_PreHeaderSize(tp);
     size_t size = _PyObject_SIZE(tp) + extra_size;
+    // The freelists tell a freed block's size from its type.
+    _PyType_SetFlags(tp, 0, _Py_TPFLAGS_EXTRA_DATA);
     PyObject *op = gc_alloc(tp, size, presize);
     if (op == NULL) {
         return NULL;
@@ -2863,7 +2871,7 @@ _PyObject_GC_Resize(PyVarObject *op, Py_ssize_t nitems)
         return (PyVarObject *)PyErr_NoMemory();
     }
     char *mem = (char *)op - presize;
-    mem = (char *)_PyObject_ReallocWithType(Py_TYPE(op), mem,  presize + basicsize);
+    mem = (char *)_PyObject_ReallocWithType(Py_TYPE(op), mem, presize + basicsize);
     if (mem == NULL) {
         return (PyVarObject *)PyErr_NoMemory();
     }
@@ -2873,9 +2881,15 @@ _PyObject_GC_Resize(PyVarObject *op, Py_ssize_t nitems)
 }
 
 void
+_PyObject_GC_FreeBlock(void *mem)
+{
+    record_deallocation(_PyThreadState_GET());
+    PyObject_Free(mem);
+}
+
+void
 PyObject_GC_Del(void *op)
 {
-    size_t presize = _PyType_PreHeaderSize(((PyObject *)op)->ob_type);
     if (_PyObject_GC_IS_TRACKED(op)) {
         _PyObject_GC_UNTRACK(op);
 #ifdef Py_DEBUG
@@ -2892,8 +2906,7 @@ PyObject_GC_Del(void *op)
 #endif
     }
 
-    record_deallocation(_PyThreadState_GET());
-    PyObject_Free(((char *)op)-presize);
+    _PyObject_GC_DelUntracked((PyObject *)op);
 }
 
 int

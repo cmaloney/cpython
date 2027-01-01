@@ -480,6 +480,16 @@ _PyObject_Init(PyObject *op, PyTypeObject *typeobj)
     _Py_NewReference(op);
 }
 
+// _PyObject_Init() for a statically allocated type, which needs no INCREF.
+static inline void
+_PyObject_InitStatic(PyObject *op, PyTypeObject *typeobj)
+{
+    assert(!_PyType_HasFeature(typeobj, Py_TPFLAGS_HEAPTYPE));
+    assert(_Py_IsImmortal(typeobj));
+    Py_SET_TYPE(op, typeobj);
+    _Py_NewReference(op);
+}
+
 static inline void
 _PyObject_InitVar(PyVarObject *op, PyTypeObject *typeobj, Py_ssize_t size)
 {

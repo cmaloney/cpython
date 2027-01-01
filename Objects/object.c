@@ -973,6 +973,24 @@ _PyObject_ClearFreeLists(struct _Py_freelists *freelists, int is_finalization)
     clear_freelist(&freelists->pycmethodobject, is_finalization, PyObject_GC_Del);
     clear_freelist(&freelists->pymethodobjects, is_finalization, free_object);
     clear_freelist(&freelists->tracebacks, is_finalization, PyObject_GC_Del);
+    for (int kind = 0; kind < _Py_FREELIST_NKINDS; kind++) {
+        for (size_t i = 0; i < _Py_FREELIST_NSIZES; i++) {
+            struct _Py_freelist *fl = &freelists->blocks[kind][i];
+            char *p;
+            while ((p = _PyFreeList_PopNoStats(fl)) != NULL) {
+                p -= _PyFreeList_LINK_OFFSET(kind);
+                if (kind == _Py_FREELIST_MEM) {
+                    PyMem_Free(p);
+                }
+                else {
+                    PyObject_Free(p);
+                }
+            }
+            if (is_finalization) {
+                fl->size = -1;
+            }
+        }
+    }
 }
 
 /*

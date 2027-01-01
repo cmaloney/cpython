@@ -278,7 +278,15 @@ typedef struct {
 static PyObject *
 obj_extra_data_new(PyTypeObject *type, PyObject *args, PyObject *kwds)
 {
-    size_t extra_size = sizeof(PyObject *);
+    static char *kwlist[] = {"extra_size", NULL};
+    Py_ssize_t extra_size = sizeof(PyObject *);
+    if (!PyArg_ParseTupleAndKeywords(args, kwds, "|n", kwlist, &extra_size)) {
+        return NULL;
+    }
+    if (extra_size < (Py_ssize_t)sizeof(PyObject *)) {
+        PyErr_SetString(PyExc_ValueError, "extra_size is too small");
+        return NULL;
+    }
     PyObject *obj = PyUnstable_Object_GC_NewWithExtraData(type, extra_size);
     if (obj == NULL) {
         return PyErr_NoMemory();

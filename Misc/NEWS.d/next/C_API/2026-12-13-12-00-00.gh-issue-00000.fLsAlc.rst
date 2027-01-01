@@ -1,0 +1,4 @@
+:c:func:`PyMem_SetAllocator` now frees the calling thread's freelist blocks
+when it installs an allocator other than CPython's own, and freelists keep
+no blocks until CPython's allocators are restored, so that allocator hooks
+see every allocation.

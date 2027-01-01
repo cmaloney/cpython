@@ -2479,18 +2479,20 @@ _PyType_AllocNoTrack(PyTypeObject *type, Py_ssize_t nitems)
      * flag to indicate when that is safe) it does not seem worth the memory
      * savings. An example type that doesn't need the +1 is a subclass of
      * tuple. See GH-100659 and GH-81381. */
-    if (nitems > PY_SSIZE_T_MAX - 1) {
-        return PyErr_NoMemory();
+    size_t size;
+    if (type->tp_itemsize == 0) {
+        // Fixed size: tp_basicsize plus inline values cannot overflow.
+        size = _Py_SIZE_ROUND_UP(type->tp_basicsize, SIZEOF_VOID_P);
+        if (type->tp_flags & Py_TPFLAGS_INLINE_VALUES) {
+            size += _PyInlineValuesSize(type);
+        }
     }
-    size_t size = _PyObject_VAR_SIZE(type, nitems+1);
-
-    if (type->tp_flags & Py_TPFLAGS_INLINE_VALUES) {
-        assert(type->tp_itemsize == 0);
-        size_t inline_values_size = _PyInlineValuesSize(type);
-        if (size > (size_t)PY_SSIZE_T_MAX - inline_values_size) {
+    else {
+        if (nitems > PY_SSIZE_T_MAX - 1) {
             return PyErr_NoMemory();
         }
-        size += inline_values_size;
+        size = _PyObject_VAR_SIZE(type, nitems+1);
+        assert(!(type->tp_flags & Py_TPFLAGS_INLINE_VALUES));
     }
 
     const size_t presize = _PyType_PreHeaderSize(type);
@@ -2498,7 +2500,8 @@ _PyType_AllocNoTrack(PyTypeObject *type, Py_ssize_t nitems)
         return PyErr_NoMemory();
     }
 
-    char *alloc = _PyObject_MallocWithType(type, size + presize);
+    int reused;
+    char *alloc = _PyObject_AllocWithType(type, size + presize, &reused);
     if (alloc == NULL) {
         return PyErr_NoMemory();
     }
@@ -2508,7 +2511,7 @@ _PyType_AllocNoTrack(PyTypeObject *type, Py_ssize_t nitems)
         ((PyObject **)alloc)[1] = NULL;
     }
     if (PyType_IS_GC(type)) {
-        _PyObject_GC_Link(obj);
+        _PyObject_GC_LinkBlock(obj, reused);
     }
     // Zero out the object after the PyObject header. The header fields are
     // initialized by _PyObject_Init[Var]().
@@ -2688,6 +2691,8 @@ subtype_clear(PyObject *self)
     return 0;
 }
 
+static void object_dealloc(PyObject *);
+
 static void
 subtype_dealloc(PyObject *self)
 {
@@ -2755,7 +2760,9 @@ subtype_dealloc(PyObject *self)
 
     /* UnTrack and re-Track around the trashcan macro, alas */
     /* See explanation at end of function for full disclosure */
-    PyObject_GC_UnTrack(self);
+    if (_PyObject_GC_IS_TRACKED(self)) {
+        _PyObject_GC_UNTRACK(self);
+    }
 
     /* Find the nearest base with a different tp_dealloc */
     base = type;
@@ -2787,7 +2794,9 @@ subtype_dealloc(PyObject *self)
       and if self is tracked at that point, it will look like trash to GC and GC
       will try to delete self again.
     */
-    if (type->tp_weaklistoffset && !base->tp_weaklistoffset) {
+    if (type->tp_weaklistoffset && !base->tp_weaklistoffset
+        && FT_ATOMIC_LOAD_PTR(*_PyObject_GET_WEAKREFS_LISTPTR_FROM_OFFSET(self)) != NULL)
+    {
         PyObject_ClearWeakRefs(self);
     }
 
@@ -2850,7 +2859,13 @@ subtype_dealloc(PyObject *self)
                              && !(base->tp_flags & Py_TPFLAGS_HEAPTYPE));
 
     assert(basedealloc);
-    basedealloc(self);
+    if (basedealloc == object_dealloc && type->tp_free == PyObject_GC_Del) {
+        // object_dealloc() and PyObject_GC_Del() without the two calls.
+        _PyObject_GC_DelUntracked(self);
+    }
+    else {
+        basedealloc(self);
+    }
 
     /* Can't reference self beyond this point. It's possible tp_del switched
        our type from a HEAPTYPE to a non-HEAPTYPE, so be careful about

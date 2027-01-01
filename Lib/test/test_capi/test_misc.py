@@ -1139,6 +1139,25 @@ class CAPITest(unittest.TestCase):
         del d.extra
         self.assertIsNone(d.extra)
 
+    def test_unstable_gc_new_with_extra_data_frees_memory(self):
+        # The extra memory must not stay behind on a freelist.
+        code = textwrap.dedent("""
+            import gc, tracemalloc, _testcapi
+
+            class Data(_testcapi.ObjExtraData):
+                __slots__ = ('x', 'y')
+
+            gc.disable()
+            tracemalloc.start()
+            for cls in _testcapi.ObjExtraData, Data:
+                before = tracemalloc.get_traced_memory()[0]
+                for _ in range(100):
+                    cls(extra_size=100_000)
+                after = tracemalloc.get_traced_memory()[0]
+                assert after - before < 1_000_000, (cls, after - before)
+        """)
+        assert_python_ok('-c', code)
+
     def test_gen_get_code(self):
         def genf(): yield
         gen = genf()

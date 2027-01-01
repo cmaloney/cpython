@@ -15,6 +15,7 @@
 #include "pycore_pyerrors.h"
 #include "pycore_pystate.h"       // _PyThreadState_GET()
 #include "pycore_tuple.h"         // _PyTuple_MaybeUntrack()
+#include "pycore_typeobject.h"    // _PyType_SetFlags()
 #include "pycore_weakref.h"       // _PyWeakref_ClearRef()
 #include "pydtrace.h"
 
@@ -2071,14 +2072,15 @@ gc_alloc(PyTypeObject *tp, size_t basicsize, size_t presize)
         return _PyErr_NoMemory(tstate);
     }
     size_t size = presize + basicsize;
-    char *mem = _PyObject_MallocWithType(tp, size);
+    int reused;
+    char *mem = _PyObject_AllocWithType(tp, size, &reused);
     if (mem == NULL) {
         return _PyErr_NoMemory(tstate);
     }
     ((PyObject **)mem)[0] = NULL;
     ((PyObject **)mem)[1] = NULL;
     PyObject *op = (PyObject *)(mem + presize);
-    _PyObject_GC_Link(op);
+    _PyObject_GC_LinkBlock(op, reused);
     return op;
 }
 
@@ -2126,6 +2128,8 @@ PyUnstable_Object_GC_NewWithExtraData(PyTypeObject *tp, size_t extra_size)
 {
     size_t presize = _PyType_PreHeaderSize(tp);
     size_t size = _PyObject_SIZE(tp) + extra_size;
+    // The freelists tell a freed block's size from its type.
+    _PyType_SetFlags(tp, 0, _Py_TPFLAGS_EXTRA_DATA);
     PyObject *op = gc_alloc(tp, size, presize);
     if (op == NULL) {
         return NULL;
@@ -2162,9 +2166,18 @@ _PyObject_GC_Resize(PyVarObject *op, Py_ssize_t nitems)
 }
 
 void
+_PyObject_GC_FreeBlock(void *mem)
+{
+    GCState *gcstate = get_gc_state();
+    if (gcstate->generations[0].count > 0) {
+        gcstate->generations[0].count--;
+    }
+    PyObject_Free(mem);
+}
+
+void
 PyObject_GC_Del(void *op)
 {
-    size_t presize = _PyType_PreHeaderSize(Py_TYPE(op));
     PyGC_Head *g = AS_GC(op);
     if (_PyObject_GC_IS_TRACKED(op)) {
         gc_list_remove(g);
@@ -2183,11 +2196,7 @@ PyObject_GC_Del(void *op)
         PyErr_SetRaisedException(exc);
 #endif
     }
-    GCState *gcstate = get_gc_state();
-    if (gcstate->generations[0].count > 0) {
-        gcstate->generations[0].count--;
-    }
-    PyObject_Free(((char *)op)-presize);
+    _PyObject_GC_DelUntracked((PyObject *)op);
 }
 
 int

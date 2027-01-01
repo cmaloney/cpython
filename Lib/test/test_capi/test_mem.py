@@ -123,6 +123,17 @@ class PyMemDebugTests(unittest.TestCase):
     def test_pyobject_freed_is_freed(self):
         self.check_pyobject_is_freed('check_pyobject_freed_is_freed')
 
+    def test_freed_instance_is_filled(self):
+        code = textwrap.dedent('''
+            import _testinternalcapi
+
+            class C:
+                __slots__ = ('a', 'b', 'c')
+
+            _testinternalcapi.check_freed_instance_is_filled(C)
+        ''')
+        assert_python_ok('-c', code, PYTHONMALLOC=self.PYTHONMALLOC)
+
     @support.nomemtest
     def test_set_nomemory(self):
         code = """if 1:

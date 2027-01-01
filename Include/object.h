@@ -553,6 +553,10 @@ given type object has a specified feature.
 /* Type is abstract and cannot be instantiated */
 #define Py_TPFLAGS_IS_ABSTRACT (1UL << 20)
 
+/* Instances may be bigger than tp_basicsize says: set by
+ * PyUnstable_Object_GC_NewWithExtraData(). */
+#define _Py_TPFLAGS_EXTRA_DATA (1UL << 21)
+
 // This undocumented flag gives certain built-ins their unique pattern-matching
 // behavior, which allows a single positional subpattern to match against the
 // subject itself (rather than a mapped attribute on it):

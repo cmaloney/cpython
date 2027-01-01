@@ -52,7 +52,8 @@ _Py_freelists_GET(void)
 static inline int
 _PyFreeList_Push(struct _Py_freelist *fl, void *obj, Py_ssize_t maxsize)
 {
-    if (fl->size < maxsize && fl->size >= 0) {
+    // fl->size is -1 once the list is disabled, which fails this compare.
+    if ((size_t)fl->size < (size_t)maxsize) {
         FT_ATOMIC_STORE_PTR_RELAXED(*(void **)obj, fl->freelist);
         fl->freelist = obj;
         fl->size++;
@@ -102,6 +103,86 @@ _PyFreeList_PopMem(struct _Py_freelist *fl)
         OBJECT_STAT_INC(from_freelist);
     }
     return op;
+}
+
+// Size-class freelists (see pycore_freelist_state.h).  List `index` of a
+// kind holds blocks of at least index * _Py_FREELIST_GRAIN bytes: a freed
+// block goes on the list of its size rounded down, and an allocation takes
+// from the list of its size rounded up.  Object sizes are multiples of the
+// grain, so each object size has its own list.  A block is linked through
+// the first word of its object, as the other freelists link objects: in the
+// free-threaded build, that is past the pre-header of _Py_FREELIST_GC_PRE
+// blocks.
+#ifdef Py_GIL_DISABLED
+#  define _PyFreeList_LINK_OFFSET(kind) \
+    ((kind) == _Py_FREELIST_GC_PRE ? 2 * sizeof(PyObject *) : 0)
+#else
+#  define _PyFreeList_LINK_OFFSET(kind) 0
+#endif
+
+// The number of blocks each list keeps: the one place to tune them.  All
+// zero turns the lists off (see freelists_update_unlocked() in obmalloc.c).
+extern Py_ssize_t _Py_freelist_limits[_Py_FREELIST_NSIZES];
+
+// The list to allocate `size` bytes from; _Py_FREELIST_NSIZES or more if
+// `size` is too big to keep.
+static inline size_t
+_PyFreeList_Index(size_t size)
+{
+    return (size + _Py_FREELIST_GRAIN - 1) / _Py_FREELIST_GRAIN;
+}
+
+// Pops a block from list `index` of `kind`, or returns NULL.
+static inline void *
+_PyFreeList_PopBlock(_Py_freelist_kind kind, size_t index)
+{
+    assert(index < _Py_FREELIST_NSIZES);
+    char *p = _PyFreeList_PopMem(&_Py_freelists_GET()->blocks[kind][index]);
+    return p == NULL ? NULL : p - _PyFreeList_LINK_OFFSET(kind);
+}
+
+// Pushes a block of at least `size` bytes, returns 1 if it was kept.
+static inline int
+_PyFreeList_PushBlock(_Py_freelist_kind kind, void *block, size_t size)
+{
+    size_t index = size / _Py_FREELIST_GRAIN;
+    if (index >= _Py_FREELIST_NSIZES) {
+        return 0;
+    }
+    return _PyFreeList_Push(&_Py_freelists_GET()->blocks[kind][index],
+                            (char *)block + _PyFreeList_LINK_OFFSET(kind),
+                            _Py_atomic_load_ssize_relaxed(&_Py_freelist_limits[index]));
+}
+
+// PyMem_Malloc() (kind _Py_FREELIST_MEM) or PyObject_Malloc() (kind
+// _Py_FREELIST_OBJECT) and the matching free, through the freelists.
+static inline void *
+_PyFreeList_Malloc(_Py_freelist_kind kind, size_t size)
+{
+    assert(kind == _Py_FREELIST_MEM || kind == _Py_FREELIST_OBJECT);
+    size_t index = _PyFreeList_Index(size);
+    if (index < _Py_FREELIST_NSIZES) {
+        void *block = _PyFreeList_PopBlock(kind, index);
+        if (block != NULL) {
+            return block;
+        }
+    }
+    return kind == _Py_FREELIST_MEM ? PyMem_Malloc(size) : PyObject_Malloc(size);
+}
+
+// `size` may be less than the size the block was allocated with, not more.
+static inline void
+_PyFreeList_FreeBlock(_Py_freelist_kind kind, void *block, size_t size)
+{
+    assert(kind == _Py_FREELIST_MEM || kind == _Py_FREELIST_OBJECT);
+    if (!_PyFreeList_PushBlock(kind, block, size)) {
+        if (kind == _Py_FREELIST_MEM) {
+            PyMem_Free(block);
+        }
+        else {
+            PyObject_Free(block);
+        }
+    }
 }
 
 extern void _PyObject_ClearFreeLists(struct _Py_freelists *freelists, int is_finalization);

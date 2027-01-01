@@ -185,6 +185,11 @@ rules:
    :c:macro:`PyObject_NewVar`, or related allocation functions; use
    :c:func:`PyObject_Free` instead.
 
+   .. versionchanged:: next
+      The memory may be kept for another object of the size given by the
+      type's :c:member:`~PyTypeObject.tp_basicsize`, so the memory allocated
+      for *op* must be at least that big.
+
    .. seealso::
 
       * :c:func:`PyObject_Free` is the non-GC equivalent of this function.

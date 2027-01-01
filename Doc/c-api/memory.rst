@@ -570,6 +570,10 @@ Customize Memory Allocators
    .. versionchanged:: 3.12
       All allocators must be thread-safe.
 
+   .. versionchanged:: next
+      Objects are not kept on free lists while a hook or a custom allocator is
+      installed, so that it sees every allocation.
+
 
 .. c:function:: void PyMem_SetupDebugHooks(void)
 

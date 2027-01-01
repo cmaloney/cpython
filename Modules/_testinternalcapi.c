@@ -2290,6 +2290,33 @@ check_pyobject_freed_is_freed(PyObject *self, PyObject *Py_UNUSED(args))
 }
 
 
+// Check that the debug hooks, or the freelists for them, fill the memory of a
+// freed instance of `cls`, a GC class of fixed size.
+static PyObject *
+check_freed_instance_is_filled(PyObject *self, PyObject *cls)
+{
+    /* ASan, MSan or TSan would report an error. */
+#if defined(_Py_ADDRESS_SANITIZER) || defined(_Py_THREAD_SANITIZER) || defined(_Py_MEMORY_SANITIZER)
+    Py_RETURN_NONE;
+#else
+    PyObject *op = PyObject_CallNoArgs(cls);
+    if (op == NULL) {
+        return NULL;
+    }
+    // The last word: allocators may reuse the first ones of a free block.
+    unsigned char *end = (unsigned char *)op + ((PyTypeObject *)cls)->tp_basicsize;
+    Py_DECREF(op);
+    for (int i = 1; i <= SIZEOF_VOID_P; i++) {
+        if (end[-i] != PYMEM_DEADBYTE) {
+            PyErr_SetString(PyExc_AssertionError,
+                            "freed instance is not filled");
+            return NULL;
+        }
+    }
+    Py_RETURN_NONE;
+#endif
+}
+
 static PyObject *
 test_pymem_getallocatorsname(PyObject *self, PyObject *args)
 {
@@ -3608,6 +3635,7 @@ static PyMethodDef module_functions[] = {
     {"check_pyobject_forbidden_bytes_is_freed",
                             check_pyobject_forbidden_bytes_is_freed, METH_NOARGS},
     {"check_pyobject_freed_is_freed", check_pyobject_freed_is_freed, METH_NOARGS},
+    {"check_freed_instance_is_filled", check_freed_instance_is_filled, METH_O},
     {"check_pyobject_null_is_freed",  check_pyobject_null_is_freed,  METH_NOARGS},
     {"check_pyobject_uninitialized_is_freed",
                               check_pyobject_uninitialized_is_freed, METH_NOARGS},
