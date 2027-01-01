@@ -72,14 +72,12 @@ make_range_object(PyTypeObject *type, PyObject *start,
     if (length == NULL) {
         return NULL;
     }
-    rangeobject *obj = _Py_FREELIST_POP(rangeobject, ranges);
+    rangeobject *obj = _PyFreeList_Malloc(_Py_FREELIST_OBJECT, sizeof(rangeobject));
     if (obj == NULL) {
-        obj = PyObject_New(rangeobject, type);
-        if (obj == NULL) {
-            Py_DECREF(length);
-            return NULL;
-        }
+        Py_DECREF(length);
+        return (rangeobject *)PyErr_NoMemory();
     }
+    _PyObject_Init((PyObject *)obj, type);
     obj->start = start;
     obj->stop = stop;
     obj->step = step;
@@ -189,7 +187,7 @@ range_dealloc(PyObject *op)
     Py_DECREF(r->stop);
     Py_DECREF(r->step);
     Py_DECREF(r->length);
-    _Py_FREELIST_FREE(ranges, r, PyObject_Free);
+    _PyFreeList_FreeBlock(_Py_FREELIST_OBJECT, r, sizeof(rangeobject));
 }
 
 static unsigned long
@@ -950,7 +948,7 @@ range_iterator___setstate___impl(_PyRangeIterObject *r, PyObject *state)
 static void
 rangeiter_dealloc(PyObject *self)
 {
-    _Py_FREELIST_FREE(range_iters, (_PyRangeIterObject *)self, PyObject_Free);
+    _PyFreeList_FreeBlock(_Py_FREELIST_OBJECT, self, sizeof(_PyRangeIterObject));
 }
 
 static PyMethodDef rangeiter_methods[] = {
@@ -1027,13 +1025,12 @@ get_len_of_range(long lo, long hi, long step)
 static PyObject *
 fast_range_iter(long start, long stop, long step, long len)
 {
-    _PyRangeIterObject *it = _Py_FREELIST_POP(_PyRangeIterObject, range_iters);
+    _PyRangeIterObject *it = _PyFreeList_Malloc(_Py_FREELIST_OBJECT,
+                                                sizeof(_PyRangeIterObject));
     if (it == NULL) {
-        it = PyObject_New(_PyRangeIterObject, &PyRangeIter_Type);
-        if (it == NULL) {
-            return NULL;
-        }
+        return PyErr_NoMemory();
     }
+    _PyObject_InitStatic((PyObject *)it, &PyRangeIter_Type);
     assert(Py_IS_TYPE(it, &PyRangeIter_Type));
     it->start = start;
     it->step = step;

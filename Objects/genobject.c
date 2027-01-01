@@ -6,13 +6,13 @@
 #include "pycore_call.h"          // _PyObject_CallNoArgs()
 #include "pycore_ceval.h"         // _PyEval_EvalFrame()
 #include "pycore_frame.h"         // _PyInterpreterFrame
-#include "pycore_freelist.h"      // _Py_FREELIST_FREE()
 #include "pycore_gc.h"            // _PyGC_CLEAR_FINALIZED()
 #include "pycore_genobject.h"     // _PyGen_SetStopIterationValue()
 #include "pycore_interpframe.h"   // _PyFrame_GetCode()
 #include "pycore_lock.h"          // _Py_yield()
 #include "pycore_modsupport.h"    // _PyArg_CheckPositional()
 #include "pycore_object.h"        // _PyObject_GC_UNTRACK()
+#include "pycore_object_alloc.h"  // _PyObject_GC_NewFixed()
 #include "pycore_opcode_utils.h"  // RESUME_AFTER_YIELD_FROM
 #include "pycore_pyatomic_ft_wrappers.h" // FT_ATOMIC_LOAD_UINT8_RELAXED()
 #include "pycore_pyerrors.h"      // _PyErr_ClearExcState()
@@ -235,11 +235,20 @@ gen_dealloc(PyObject *self)
         gen_clear_frame(gen);
     }
     assert(gen->gi_exc_state.exc_value == NULL);
+    // The generator has room for its code's frame, as in make_gen().
+    PyObject *code = PyStackRef_AsPyObjectBorrow(gen->gi_iframe.f_executable);
+    size_t size = !PyCode_Check(code) ? 0 : _PyObject_VAR_SIZE(
+        Py_TYPE(self), _PyFrame_NumSlotsForCodeObject((PyCodeObject *)code));
     PyStackRef_CLEAR(gen->gi_iframe.f_executable);
     Py_CLEAR(gen->gi_name);
     Py_CLEAR(gen->gi_qualname);
 
-    PyObject_GC_Del(gen);
+    if (size != 0) {
+        _PyObject_GC_DelFixed(self, size);
+    }
+    else {
+        PyObject_GC_Del(gen);
+    }
 }
 
 static void
@@ -1112,7 +1121,9 @@ static PyObject *
 make_gen(PyTypeObject *type, PyFunctionObject *func, PyCodeObject *code)
 {
     int slots = _PyFrame_NumSlotsForCodeObject(code);
-    PyGenObject *gen = PyObject_GC_NewVar(PyGenObject, type, slots);
+    // Freed by gen_dealloc() with the same size, from the frame's code.
+    PyGenObject *gen = (PyGenObject *)_PyObject_GC_NewVarFixed(
+        type, (size_t)type->tp_basicsize, sizeof(PyObject *), slots);
     if (gen == NULL) {
         return NULL;
     }
@@ -2053,7 +2064,7 @@ async_gen_asend_dealloc(PyObject *self)
 
     _PyGC_CLEAR_FINALIZED(self);
 
-    _Py_FREELIST_FREE(async_gen_asends, self, PyObject_GC_Del);
+    _PyObject_GC_DelFixed(self, sizeof(PyAsyncGenASend));
 }
 
 static int
@@ -2296,12 +2307,10 @@ PyTypeObject _PyAsyncGenASend_Type = {
 static PyObject *
 async_gen_asend_new(PyAsyncGenObject *gen, PyObject *sendval)
 {
-    PyAsyncGenASend *ags = _Py_FREELIST_POP(PyAsyncGenASend, async_gen_asends);
+    PyAsyncGenASend *ags = (PyAsyncGenASend *)_PyObject_GC_NewFixed(
+        &_PyAsyncGenASend_Type, sizeof(PyAsyncGenASend));
     if (ags == NULL) {
-        ags = PyObject_GC_New(PyAsyncGenASend, &_PyAsyncGenASend_Type);
-        if (ags == NULL) {
-            return NULL;
-        }
+        return NULL;
     }
 
     ags->ags_gen = (PyAsyncGenObject*)Py_NewRef(gen);
@@ -2322,7 +2331,7 @@ async_gen_wrapped_val_dealloc(PyObject *self)
     _PyAsyncGenWrappedValue *agw = _PyAsyncGenWrappedValue_CAST(self);
     _PyObject_GC_UNTRACK(self);
     Py_CLEAR(agw->agw_val);
-    _Py_FREELIST_FREE(async_gens, self, PyObject_GC_Del);
+    _PyObject_GC_DelFixed(self, sizeof(_PyAsyncGenWrappedValue));
 }
 
 
@@ -2383,13 +2392,10 @@ _PyAsyncGenValueWrapperNew(PyThreadState *tstate, PyObject *val)
 {
     assert(val);
 
-    _PyAsyncGenWrappedValue *o = _Py_FREELIST_POP(_PyAsyncGenWrappedValue, async_gens);
+    _PyAsyncGenWrappedValue *o = (_PyAsyncGenWrappedValue *)_PyObject_GC_NewFixed(
+        &_PyAsyncGenWrappedValue_Type, sizeof(_PyAsyncGenWrappedValue));
     if (o == NULL) {
-        o = PyObject_GC_New(_PyAsyncGenWrappedValue,
-                            &_PyAsyncGenWrappedValue_Type);
-        if (o == NULL) {
-            return NULL;
-        }
+        return NULL;
     }
     assert(_PyAsyncGenWrappedValue_CheckExact(o));
     o->agw_val = Py_NewRef(val);

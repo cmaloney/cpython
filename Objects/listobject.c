@@ -5,12 +5,12 @@
 #include "pycore_ceval.h"         // _PyEval_GetBuiltin()
 #include "pycore_critical_section.h"  // _Py_CRITICAL_SECTION_ASSERT_OBJECT_LOCKED()
 #include "pycore_dict.h"          // _PyDictViewObject
-#include "pycore_freelist.h"      // _Py_FREELIST_FREE(), _Py_FREELIST_POP()
 #include "pycore_interp.h"        // PyInterpreterState.list
 #include "pycore_list.h"          // struct _Py_list_freelist, _PyListIterObject
 #include "pycore_long.h"          // _PyLong_DigitCount
 #include "pycore_modsupport.h"    // _PyArg_NoKwnames()
 #include "pycore_object.h"        // _PyObject_GC_TRACK(), _PyDebugAllocatorStats()
+#include "pycore_object_alloc.h"  // _PyObject_GC_NewFixed()
 #include "pycore_pyatomic_ft_wrappers.h"
 #include "pycore_setobject.h"     // _PySet_NextEntryRef()
 #include "pycore_stackref.h"      // _Py_TryIncrefCompareStackRef()
@@ -275,16 +275,6 @@ list_preallocate_exact(PyListObject *self, Py_ssize_t size)
     return 0;
 }
 
-/* Print summary info about the state of the optimized allocator */
-void
-_PyList_DebugMallocStats(FILE *out)
-{
-    _PyDebugAllocatorStats(out,
-                           "free PyListObject",
-                            _Py_FREELIST_SIZE(lists),
-                           _PyType_PreHeaderSize(&PyList_Type) + sizeof(PyListObject));
-}
-
 // Code shared between list_new_prealloc() and PyList_New().
 // Force inlining to optimize "if (init_and_track)" at build time.
 static inline Py_ALWAYS_INLINE PyObject *
@@ -293,12 +283,10 @@ list_new_impl(Py_ssize_t size, const int init_and_track)
     // The caller is responsible to check the size
     assert(size >= 0);
 
-    PyListObject *op = _Py_FREELIST_POP(PyListObject, lists);
+    PyListObject *op = (PyListObject *)_PyObject_GC_NewFixed(&PyList_Type,
+                                                             sizeof(PyListObject));
     if (op == NULL) {
-        op = PyObject_GC_New(PyListObject, &PyList_Type);
-        if (op == NULL) {
-            return NULL;
-        }
+        return NULL;
     }
 
     if (init_and_track) {
@@ -670,7 +658,7 @@ list_dealloc(PyObject *self)
         op->ob_item = NULL;
     }
     if (PyList_CheckExact(op)) {
-        _Py_FREELIST_FREE(lists, op, PyObject_GC_Del);
+        _PyObject_GC_DelFixed((PyObject *)op, sizeof(PyListObject));
     }
     else {
         PyObject_GC_Del(op);
@@ -4254,12 +4242,10 @@ list_iter(PyObject *seq)
         PyErr_BadInternalCall();
         return NULL;
     }
-    _PyListIterObject *it = _Py_FREELIST_POP(_PyListIterObject, list_iters);
+    _PyListIterObject *it = (_PyListIterObject *)_PyObject_GC_NewFixed(
+        &PyListIter_Type, sizeof(_PyListIterObject));
     if (it == NULL) {
-        it = PyObject_GC_New(_PyListIterObject, &PyListIter_Type);
-        if (it == NULL) {
-            return NULL;
-        }
+        return NULL;
     }
     it->it_index = 0;
     it->it_seq = (PyListObject *)Py_NewRef(seq);
@@ -4274,7 +4260,7 @@ listiter_dealloc(PyObject *self)
     _PyObject_GC_UNTRACK(it);
     Py_XDECREF(it->it_seq);
     assert(Py_IS_TYPE(self, &PyListIter_Type));
-    _Py_FREELIST_FREE(list_iters, it, PyObject_GC_Del);
+    _PyObject_GC_DelFixed(self, sizeof(_PyListIterObject));
 }
 
 static int

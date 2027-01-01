@@ -8,7 +8,7 @@
 #include "pycore_bitutils.h"      // _Py_bswap16()
 #include "pycore_dtoa.h"          // _Py_dg_dtoa()
 #include "pycore_floatobject.h"   // _PyFloat_FormatAdvancedWriter()
-#include "pycore_freelist.h"      // _Py_FREELIST_FREE(), _Py_FREELIST_POP()
+#include "pycore_freelist.h"      // _PyFreeList_Malloc()
 #include "pycore_initconfig.h"    // _PyStatus_OK()
 #include "pycore_long.h"          // _PyLong_GetOne()
 #include "pycore_modsupport.h"    // _PyArg_NoKwnames()
@@ -137,10 +137,12 @@ float_from_double_slow(double fval)
 PyObject *
 PyFloat_FromDouble(double fval)
 {
-    PyFloatObject *op = _Py_FREELIST_POP(PyFloatObject, floats);
+    PyFloatObject *op = _PyFreeList_PopBlock(
+        _Py_FREELIST_OBJECT, _PyFreeList_Index(sizeof(PyFloatObject)));
     if (op == NULL) {
         return float_from_double_slow(fval);
     }
+    _PyObject_InitStatic((PyObject*)op, &PyFloat_Type);
     op->ob_fval = fval;
     return (PyObject *) op;
 }
@@ -239,7 +241,7 @@ void
 _PyFloat_ExactDealloc(PyObject *obj)
 {
     assert(PyFloat_CheckExact(obj));
-    _Py_FREELIST_FREE(floats, obj, PyObject_Free);
+    _PyFreeList_FreeBlock(_Py_FREELIST_OBJECT, obj, sizeof(PyFloatObject));
 }
 
 static void
@@ -1871,17 +1873,6 @@ _PyFloat_FiniType(PyInterpreterState *interp)
 {
     _PyStructSequence_FiniBuiltin(interp, &FloatInfoType);
 }
-
-/* Print summary info about the state of the optimized allocator */
-void
-_PyFloat_DebugMallocStats(FILE *out)
-{
-    _PyDebugAllocatorStats(out,
-                           "free PyFloatObject",
-                           _Py_FREELIST_SIZE(floats),
-                           sizeof(PyFloatObject));
-}
-
 
 /*----------------------------------------------------------------------------
  * PyFloat_{Pack,Unpack}{2,4,8}.  See floatobject.h.

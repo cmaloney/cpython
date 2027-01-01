@@ -1,0 +1,3 @@
+Replace the per-type freelists with freelists by allocation size, shared by
+all objects of up to 512 bytes, including instances of classes defined in
+Python.

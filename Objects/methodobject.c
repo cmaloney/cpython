@@ -4,8 +4,8 @@
 #include "Python.h"
 #include "pycore_call.h"          // _Py_CheckFunctionResult()
 #include "pycore_ceval.h"         // _Py_EnterRecursiveCallTstate()
-#include "pycore_freelist.h"
 #include "pycore_object.h"
+#include "pycore_object_alloc.h"  // _PyObject_GC_NewFixed()
 #include "pycore_pyerrors.h"
 #include "pycore_pystate.h"       // _PyThreadState_GET()
 #include "pycore_weakref.h"       // FT_CLEAR_WEAKREFS()
@@ -86,12 +86,10 @@ PyCMethod_New(PyMethodDef *ml, PyObject *self, PyObject *module, PyTypeObject *c
                             "flag but no class");
             return NULL;
         }
-        PyCMethodObject *om = _Py_FREELIST_POP(PyCMethodObject, pycmethodobject);
+        PyCMethodObject *om = (PyCMethodObject *)_PyObject_GC_NewFixed(
+            &PyCMethod_Type, sizeof(PyCMethodObject));
         if (om == NULL) {
-            om = PyObject_GC_New(PyCMethodObject, &PyCMethod_Type);
-            if (om == NULL) {
-                return NULL;
-            }
+            return NULL;
         }
         om->mm_class = (PyTypeObject*)Py_NewRef(cls);
         op = (PyCFunctionObject *)om;
@@ -102,12 +100,10 @@ PyCMethod_New(PyMethodDef *ml, PyObject *self, PyObject *module, PyTypeObject *c
                             "but no METH_METHOD flag");
             return NULL;
         }
-        op = _Py_FREELIST_POP(PyCFunctionObject, pycfunctionobject);
+        op = (PyCFunctionObject *)_PyObject_GC_NewFixed(
+            &PyCFunction_Type, sizeof(PyCFunctionObject));
         if (op == NULL) {
-            op = PyObject_GC_New(PyCFunctionObject, &PyCFunction_Type);
-            if (op == NULL) {
-                return NULL;
-            }
+            return NULL;
         }
     }
 
@@ -179,11 +175,11 @@ meth_dealloc(PyObject *self)
     Py_XDECREF(m->m_module);
     if (ml_flags & METH_METHOD) {
         assert(Py_IS_TYPE(self, &PyCMethod_Type));
-        _Py_FREELIST_FREE(pycmethodobject, m, PyObject_GC_Del);
+        _PyObject_GC_DelFixed(self, sizeof(PyCMethodObject));
     }
     else {
         assert(Py_IS_TYPE(self, &PyCFunction_Type));
-        _Py_FREELIST_FREE(pycfunctionobject, m, PyObject_GC_Del);
+        _PyObject_GC_DelFixed(self, sizeof(PyCFunctionObject));
     }
 }
 

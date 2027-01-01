@@ -7,7 +7,7 @@
 #include "pycore_bitutils.h"      // _Py_popcount32()
 #include "pycore_initconfig.h"    // _PyStatus_OK()
 #include "pycore_call.h"          // _PyObject_MakeTpCall
-#include "pycore_freelist.h"      // _Py_FREELIST_FREE, _Py_FREELIST_POP
+#include "pycore_freelist.h"      // _PyFreeList_Malloc()
 #include "pycore_long.h"          // _Py_SmallInts
 #include "pycore_object.h"        // _PyObject_Init()
 #include "pycore_runtime.h"       // _PY_NSMALLPOSINTS
@@ -119,16 +119,17 @@ maybe_small_long(PyLongObject *v)
         if (PyErr_CheckSignals()) PyTryBlock    \
     } while(0)
 
-// The memory of an int, in whole words.
+// The memory of an int, in whole words, so that a freed int goes on the
+// size-class freelist that allocates it.
 #define LONG_SIZE(ndigits) \
     _Py_SIZE_ROUND_UP(offsetof(PyLongObject, long_value.ob_digit) \
-                      + (ndigits) * sizeof(digit), SIZEOF_VOID_P)
+                      + (ndigits) * sizeof(digit), _Py_FREELIST_GRAIN)
 
 /* Normalize (remove leading zeros from) an int object.  Most algorithms
    save at most a word or two, but if the storage is more than twice what
-   the int needs, shrink it.  Returns the int, which moves only if nothing
-   else refers to it (_PyLong_GCD() keeps reusing the storage it
-   normalizes). */
+   the int needs, shrink it: the int's freelist would keep it as a block of
+   the int's size.  Returns the int, which moves only if nothing else
+   refers to it (_PyLong_GCD() keeps reusing the storage it normalizes). */
 
 static PyLongObject *
 long_normalize(PyLongObject *v)
@@ -198,24 +199,18 @@ long_alloc(Py_ssize_t size)
      * assume that there is always at least one digit present. */
     Py_ssize_t ndigits = size ? size : 1;
 
-    if (ndigits == 1) {
-        result = (PyLongObject *)_Py_FREELIST_POP(PyLongObject, ints);
+    /* Number of bytes needed is: offsetof(PyLongObject, ob_digit) +
+    sizeof(digit)*size.  Previous incarnations of this code used
+    sizeof() instead of the offsetof, but this risks being
+    incorrect in the presence of padding between the header
+    and the digits. */
+    result = _PyFreeList_Malloc(_Py_FREELIST_OBJECT, LONG_SIZE(ndigits));
+    if (!result) {
+        PyErr_NoMemory();
+        return NULL;
     }
-    if (result == NULL) {
-        /* Number of bytes needed is: offsetof(PyLongObject, ob_digit) +
-        sizeof(digit)*size.  Previous incarnations of this code used
-        sizeof() instead of the offsetof, but this risks being
-        incorrect in the presence of padding between the header
-        and the digits. */
-        result = PyObject_Malloc(offsetof(PyLongObject, long_value.ob_digit) +
-                                ndigits*sizeof(digit));
-        if (!result) {
-            PyErr_NoMemory();
-            return NULL;
-        }
-        _PyObject_Init((PyObject*)result, &PyLong_Type);
-        _PyLong_InitTag(result);
-    }
+    _PyObject_InitStatic((PyObject*)result, &PyLong_Type);
+    _PyLong_InitTag(result);
     _PyLong_SetSignAndDigitCount(result, size != 0, size);
 #ifdef Py_DEBUG
     // gh-147988: Fill digits with an invalid pattern to catch usage
@@ -282,16 +277,13 @@ _PyLong_FromMedium(sdigit x)
     assert(!IS_SMALL_INT(x));
     assert(is_medium_int(x));
 
-    PyLongObject *v = (PyLongObject *)_Py_FREELIST_POP(PyLongObject, ints);
+    PyLongObject *v = _PyFreeList_Malloc(_Py_FREELIST_OBJECT, LONG_SIZE(1));
     if (v == NULL) {
-        v = PyObject_Malloc(sizeof(PyLongObject));
-        if (v == NULL) {
-            PyErr_NoMemory();
-            return NULL;
-        }
-        _PyObject_Init((PyObject*)v, &PyLong_Type);
-        _PyLong_InitTag(v);
+        PyErr_NoMemory();
+        return NULL;
     }
+    _PyObject_InitStatic((PyObject*)v, &PyLong_Type);
+    _PyLong_InitTag(v);
     digit abs_x = x < 0 ? -x : x;
     _PyLong_SetSignAndDigitCount(v, x<0?-1:1, 1);
     v->long_value.ob_digit[0] = abs_x;
@@ -363,15 +355,12 @@ medium_from_stwodigits(stwodigits x)
     if(!is_medium_int(x)) {
         return PyStackRef_NULL;
     }
-    PyLongObject *v = (PyLongObject *)_Py_FREELIST_POP(PyLongObject, ints);
+    PyLongObject *v = _PyFreeList_Malloc(_Py_FREELIST_OBJECT, LONG_SIZE(1));
     if (v == NULL) {
-        v = PyObject_Malloc(sizeof(PyLongObject));
-        if (v == NULL) {
-            return PyStackRef_NULL;
-        }
-        _PyObject_Init((PyObject*)v, &PyLong_Type);
-        _PyLong_InitTag(v);
+        return PyStackRef_NULL;
     }
+    _PyObject_InitStatic((PyObject*)v, &PyLong_Type);
+    _PyLong_InitTag(v);
     digit abs_x = x < 0 ? (digit)(-x) : (digit)x;
     _PyLong_SetSignAndDigitCount(v, x<0?-1:1, 1);
     v->long_value.ob_digit[0] = abs_x;
@@ -3802,10 +3791,13 @@ _PyLong_ExactDealloc(PyObject *self)
         return;
     }
     if (_PyLong_IsCompact((PyLongObject *)self)) {
-        _Py_FREELIST_FREE(ints, self, PyObject_Free);
-        return;
+        // All compact ints have room for one digit.
+        _PyFreeList_FreeBlock(_Py_FREELIST_OBJECT, self, LONG_SIZE(1));
     }
-    PyObject_Free(self);
+    else {
+        _PyFreeList_FreeBlock(_Py_FREELIST_OBJECT, self,
+                              LONG_SIZE(_PyLong_DigitCount((PyLongObject *)self)));
+    }
 }
 
 static void
@@ -3821,8 +3813,8 @@ long_dealloc(PyObject *self)
         _Py_SetImmortal(self);
         return;
     }
-    if (PyLong_CheckExact(self) && _PyLong_IsCompact((PyLongObject *)self)) {
-        _Py_FREELIST_FREE(ints, self, PyObject_Free);
+    if (PyLong_CheckExact(self)) {
+        _PyLong_ExactDealloc(self);
         return;
     }
     Py_TYPE(self)->tp_free(self);

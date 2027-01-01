@@ -4,10 +4,10 @@
 #include "Python.h"
 #include "pycore_call.h"          // _PyObject_CallMethod()
 #include "pycore_fileutils.h"     // _Py_BEGIN_SUPPRESS_IPH
-#include "pycore_freelist.h"      // _Py_FREELIST_POP()
 #include "pycore_frame.h"         // PyFrameObject
 #include "pycore_interp.h"        // PyInterpreterState.gc
 #include "pycore_interpframe.h"   // _PyFrame_GetCode()
+#include "pycore_object_alloc.h"  // _PyObject_GC_NewFixed()
 #include "pycore_pyerrors.h"      // _PyErr_GetRaisedException()
 #include "pycore_pystate.h"       // _PyThreadState_GET()
 #include "pycore_traceback.h"     // EXCEPTION_TB_HEADER
@@ -83,10 +83,8 @@ tb_create_raw(PyTracebackObject *next, PyFrameObject *frame, int lasti,
     assert(next == NULL || PyTraceBack_Check(next));
     assert(frame != NULL);
     assert(PyFrame_Check(frame));
-    tb = _Py_FREELIST_POP(PyTracebackObject, tracebacks);
-    if (tb == NULL) {
-        tb = PyObject_GC_New(PyTracebackObject, &PyTraceBack_Type);
-    }
+    tb = (PyTracebackObject *)_PyObject_GC_NewFixed(&PyTraceBack_Type,
+                                                   sizeof(PyTracebackObject));
     if (tb != NULL) {
         tb->tb_next = (PyTracebackObject*)Py_XNewRef(next);
         tb->tb_frame = (PyFrameObject*)Py_NewRef(frame);
@@ -239,7 +237,7 @@ tb_dealloc(PyObject *op)
     PyObject_GC_UnTrack(tb);
     Py_XDECREF(tb->tb_next);
     Py_XDECREF(tb->tb_frame);
-    _Py_FREELIST_FREE(tracebacks, tb, PyObject_GC_Del);
+    _PyObject_GC_DelFixed((PyObject *)tb, sizeof(PyTracebackObject));
 }
 
 static int

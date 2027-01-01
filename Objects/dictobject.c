@@ -122,9 +122,10 @@ As a consequence of this, split keys have a maximum size of 16.
 #include "pycore_code.h"          // stats
 #include "pycore_critical_section.h" // Py_BEGIN_CRITICAL_SECTION, Py_END_CRITICAL_SECTION
 #include "pycore_dict.h"          // export _PyDict_SizeOf()
-#include "pycore_freelist.h"      // _PyFreeListState_GET()
+#include "pycore_freelist.h"      // _PyFreeList_Malloc()
 #include "pycore_gc.h"            // _PyObject_GC_IS_TRACKED()
 #include "pycore_object.h"        // _PyObject_GC_TRACK(), _PyDebugAllocatorStats()
+#include "pycore_object_alloc.h"  // _PyObject_GC_NewFixed()
 #include "pycore_pyatomic_ft_wrappers.h" // FT_ATOMIC_LOAD_SSIZE_RELAXED
 #include "pycore_pyerrors.h"      // _PyErr_GetRaisedException()
 #include "pycore_pystate.h"       // _PyThreadState_GET()
@@ -450,18 +451,6 @@ static inline Py_hash_t
 unicode_get_hash(PyObject *o)
 {
     return PyUnstable_Unicode_GET_CACHED_HASH(o);
-}
-
-/* Print summary info about the state of the optimized allocator */
-void
-_PyDict_DebugMallocStats(FILE *out)
-{
-    _PyDebugAllocatorStats(out, "free PyDictObject",
-                           _Py_FREELIST_SIZE(dicts),
-                           _PyType_PreHeaderSize(&PyDict_Type) + sizeof(PyDictObject));
-    _PyDebugAllocatorStats(out, "free PyDictKeysObject",
-                           _Py_FREELIST_SIZE(dictkeys),
-                           sizeof(PyDictKeysObject));
 }
 
 #define DK_MASK(dk) (DK_SIZE(dk)-1)
@@ -852,18 +841,13 @@ new_keys_object(uint8_t log2_size, bool unicode)
 
     int log2_bytes = get_log2_bytes(log2_size);
 
-    PyDictKeysObject *dk = NULL;
-    if (log2_size == PyDict_LOG_MINSIZE && unicode) {
-        dk = _Py_FREELIST_POP_MEM(dictkeys);
-    }
+    PyDictKeysObject *dk = _PyFreeList_Malloc(_Py_FREELIST_MEM,
+                                              sizeof(PyDictKeysObject)
+                                              + ((size_t)1 << log2_bytes)
+                                              + entry_size * usable);
     if (dk == NULL) {
-        dk = PyMem_Malloc(sizeof(PyDictKeysObject)
-                          + ((size_t)1 << log2_bytes)
-                          + entry_size * usable);
-        if (dk == NULL) {
-            PyErr_NoMemory();
-            return NULL;
-        }
+        PyErr_NoMemory();
+        return NULL;
     }
     init_keys_object(dk, log2_size, log2_bytes,
                      unicode ? DICT_KEYS_UNICODE : DICT_KEYS_GENERAL,
@@ -871,18 +855,40 @@ new_keys_object(uint8_t log2_size, bool unicode)
     return dk;
 }
 
+// The size of each small combined keys object (one byte per index), so
+// that freeing one doesn't compute USABLE_FRACTION().
+#define SMALL_KEYS_SIZE(log2_size, es) \
+    (sizeof(PyDictKeysObject) + ((size_t)1 << (log2_size)) \
+     + USABLE_FRACTION((size_t)1 << (log2_size)) * (es))
+#define SMALL_KEYS_SIZES(es) { \
+    SMALL_KEYS_SIZE(0, es), SMALL_KEYS_SIZE(1, es), SMALL_KEYS_SIZE(2, es), \
+    SMALL_KEYS_SIZE(3, es), SMALL_KEYS_SIZE(4, es), SMALL_KEYS_SIZE(5, es), \
+    SMALL_KEYS_SIZE(6, es), SMALL_KEYS_SIZE(7, es) }
+static const uint16_t small_keys_size[2][8] = {
+    [DICT_KEYS_GENERAL] = SMALL_KEYS_SIZES(sizeof(PyDictKeyEntry)),
+    [DICT_KEYS_UNICODE] = SMALL_KEYS_SIZES(sizeof(PyDictUnicodeEntry)),
+};
+
 static void
 free_keys_object(PyDictKeysObject *keys, bool use_qsbr)
 {
-    void *ptr = keys;
+    if (keys->dk_kind != DICT_KEYS_SPLIT && keys->dk_log2_size < 8
 #ifdef Py_GIL_DISABLED
-    size_t size = _PyDict_KeysSize(keys);
+        && !use_qsbr
 #endif
+       )
+    {
+        assert(small_keys_size[keys->dk_kind][keys->dk_log2_size]
+               == _PyDict_KeysSize(keys));
+        _PyFreeList_FreeBlock(_Py_FREELIST_MEM, keys,
+                              small_keys_size[keys->dk_kind][keys->dk_log2_size]);
+        return;
+    }
+    void *ptr = keys;
+    size_t size = _PyDict_KeysSize(keys);
     if (keys->dk_kind == DICT_KEYS_SPLIT) {
         ptr = _PyDictKeys_AsSharedKeys(keys);
-#ifdef Py_GIL_DISABLED
         size += offsetof(struct _instancekeysobject, dsk_keys);
-#endif
     }
 #ifdef Py_GIL_DISABLED
     if (use_qsbr) {
@@ -890,11 +896,11 @@ free_keys_object(PyDictKeysObject *keys, bool use_qsbr)
         return;
     }
 #endif
-    if (DK_LOG_SIZE(keys) == PyDict_LOG_MINSIZE && keys->dk_kind == DICT_KEYS_UNICODE) {
-        _Py_FREELIST_FREE(dictkeys, keys, PyMem_Free);
+    if (keys->dk_kind == DICT_KEYS_SPLIT) {
+        PyMem_Free(ptr);
     }
     else {
-        PyMem_Free(ptr);
+        _PyFreeList_FreeBlock(_Py_FREELIST_MEM, keys, size);
     }
 }
 
@@ -971,10 +977,8 @@ static PyObject*
 new_dict(PyDictKeysObject *keys, PyDictValues *values,
          Py_ssize_t used, int free_values_on_failure)
 {
-    PyDictObject *mp = _Py_FREELIST_POP(PyDictObject, dicts);
-    if (mp == NULL) {
-        mp = PyObject_GC_New(PyDictObject, &PyDict_Type);
-    }
+    PyDictObject *mp = (PyDictObject *)_PyObject_GC_NewFixed(&PyDict_Type,
+                                                             sizeof(PyDictObject));
     assert(mp == NULL || Py_IS_TYPE(mp, &PyDict_Type));
 
     return new_dict_impl(mp, keys, values, used, free_values_on_failure, 0, 1);
@@ -985,10 +989,8 @@ static PyObject*
 new_dict_untracked(PyDictKeysObject *keys, PyDictValues *values,
                    Py_ssize_t used, int free_values_on_failure)
 {
-    PyDictObject *mp = _Py_FREELIST_POP(PyDictObject, dicts);
-    if (mp == NULL) {
-        mp = PyObject_GC_New(PyDictObject, &PyDict_Type);
-    }
+    PyDictObject *mp = (PyDictObject *)_PyObject_GC_NewFixed(&PyDict_Type,
+                                                             sizeof(PyDictObject));
     assert(mp == NULL || Py_IS_TYPE(mp, &PyDict_Type));
 
     return new_dict_impl(mp, keys, values, used, free_values_on_failure, 0, 0);
@@ -1034,16 +1036,10 @@ clone_combined_dict_keys(PyDictObject *orig)
 
     PyDictKeysObject *src = orig->ma_keys;
     size_t keys_size = _PyDict_KeysSize(src);
-    PyDictKeysObject *keys = NULL;
-    if (DK_LOG_SIZE(src) == PyDict_LOG_MINSIZE && DK_IS_UNICODE(src)) {
-        keys = _Py_FREELIST_POP_MEM(dictkeys);
-    }
+    PyDictKeysObject *keys = _PyFreeList_Malloc(_Py_FREELIST_MEM, keys_size);
     if (keys == NULL) {
-        keys = PyMem_Malloc(keys_size);
-        if (keys == NULL) {
-            PyErr_NoMemory();
-            return NULL;
-        }
+        PyErr_NoMemory();
+        return NULL;
     }
 
     memcpy(keys, src, keys_size);
@@ -3757,7 +3753,7 @@ dict_dealloc(PyObject *self)
         dictkeys_decref(keys, false);
     }
     if (Py_IS_TYPE(mp, &PyDict_Type)) {
-        _Py_FREELIST_FREE(dicts, mp, Py_TYPE(mp)->tp_free);
+        _PyObject_GC_DelFixed((PyObject *)mp, sizeof(PyDictObject));
     }
     else {
         Py_TYPE(mp)->tp_free((PyObject *)mp);

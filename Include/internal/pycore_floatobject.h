@@ -21,7 +21,6 @@ extern void _PyFloat_FiniType(PyInterpreterState *);
 PyAPI_FUNC(void) _PyFloat_ExactDealloc(PyObject *op);
 
 
-extern void _PyFloat_DebugMallocStats(FILE* out);
 
 
 /* Format the object based on the format_spec, as defined in PEP 3101

@@ -3,11 +3,11 @@
 #include "Python.h"
 #include "pycore_abstract.h"      // _PyIndex_Check()
 #include "pycore_ceval.h"         // _PyEval_GetBuiltin()
-#include "pycore_freelist.h"      // _Py_FREELIST_PUSH()
 #include "pycore_gc.h"            // _PyObject_GC_IS_TRACKED()
 #include "pycore_list.h"          // _Py_memory_repeat()
 #include "pycore_modsupport.h"    // _PyArg_NoKwnames()
 #include "pycore_object.h"        // _PyObject_GC_TRACK()
+#include "pycore_object_alloc.h"  // _PyObject_GC_NewFixed()
 #include "pycore_pyerrors.h"      // _PyException_AddNote()
 #include "pycore_stackref.h"      // PyStackRef_AsPyObjectSteal()
 #include "pycore_tuple.h"         // _PyTupleIterObject
@@ -21,9 +21,6 @@ class tuple "PyTupleObject *" "&PyTuple_Type"
 #include "clinic/tupleobject.c.h"
 
 
-static inline int maybe_freelist_push(PyTupleObject *);
-
-
 /* Allocate an uninitialized tuple object. Before making it public, following
    steps must be done:
 
@@ -34,23 +31,15 @@ static inline int maybe_freelist_push(PyTupleObject *);
    this function must not be called with size == 0 (unless from PyTuple_New()
    which wraps this function).
 */
+// _PyObject_VAR_SIZE(&PyTuple_Type, n), as a constant expression.
+#define TUPLE_SIZE(n) (offsetof(PyTupleObject, ob_item) + (size_t)(n) * sizeof(PyObject *))
+
 static PyTupleObject *
 tuple_alloc(Py_ssize_t size)
 {
-    if (size < 0) {
-        PyErr_BadInternalCall();
-        return NULL;
-    }
     assert(size != 0);    // The empty tuple is statically allocated.
-    Py_ssize_t index = size - 1;
-    if (index < PyTuple_MAXSAVESIZE) {
-        PyTupleObject *op = _Py_FREELIST_POP(PyTupleObject, tuples[index]);
-        if (op != NULL) {
-            _PyTuple_RESET_HASH_CACHE(op);
-            return op;
-        }
-    }
-    PyTupleObject *result = PyObject_GC_NewVar(PyTupleObject, &PyTuple_Type, size);
+    PyTupleObject *result = (PyTupleObject *)_PyObject_GC_NewVarFixed(
+        &PyTuple_Type, offsetof(PyTupleObject, ob_item), sizeof(PyObject *), size);
     if (result != NULL) {
         _PyTuple_RESET_HASH_CACHE(result);
     }
@@ -255,8 +244,10 @@ tuple_dealloc(PyObject *self)
     while (--i >= 0) {
         Py_XDECREF(op->ob_item[i]);
     }
-    // This will abort on the empty singleton (if there is one).
-    if (!maybe_freelist_push(op)) {
+    if (PyTuple_CheckExact(op)) {
+        _PyObject_GC_DelFixed(self, TUPLE_SIZE(Py_SIZE(op)));
+    }
+    else {
         Py_TYPE(op)->tp_free((PyObject *)op);
     }
 }
@@ -1104,7 +1095,7 @@ tupleiter_dealloc(PyObject *self)
     _PyObject_GC_UNTRACK(it);
     Py_XDECREF(it->it_seq);
     assert(Py_IS_TYPE(self, &PyTupleIter_Type));
-    _Py_FREELIST_FREE(tuple_iters, it, PyObject_GC_Del);
+    _PyObject_GC_DelFixed(self, sizeof(_PyTupleIterObject));
 }
 
 static int
@@ -1251,47 +1242,12 @@ tuple_iter(PyObject *seq)
         PyErr_BadInternalCall();
         return NULL;
     }
-    _PyTupleIterObject *it = _Py_FREELIST_POP(_PyTupleIterObject, tuple_iters);
-    if (it == NULL) {
-        it = PyObject_GC_New(_PyTupleIterObject, &PyTupleIter_Type);
-        if (it == NULL)
-            return NULL;
-    }
+    _PyTupleIterObject *it = (_PyTupleIterObject *)_PyObject_GC_NewFixed(
+        &PyTupleIter_Type, sizeof(_PyTupleIterObject));
+    if (it == NULL)
+        return NULL;
     it->it_index = 0;
     it->it_seq = (PyTupleObject *)Py_NewRef(seq);
     _PyObject_GC_TRACK(it);
     return (PyObject *)it;
-}
-
-
-/*************
- * freelists *
- *************/
-
-static inline int
-maybe_freelist_push(PyTupleObject *op)
-{
-    if (!Py_IS_TYPE(op, &PyTuple_Type)) {
-        return 0;
-    }
-    Py_ssize_t index = Py_SIZE(op) - 1;
-    if (index < PyTuple_MAXSAVESIZE) {
-        return _Py_FREELIST_PUSH(tuples[index], op, Py_tuple_MAXFREELIST);
-    }
-    return 0;
-}
-
-/* Print summary info about the state of the optimized allocator */
-void
-_PyTuple_DebugMallocStats(FILE *out)
-{
-    PyTypeObject *type = &PyTuple_Type;
-    for (int i = 0; i < PyTuple_MAXSAVESIZE; i++) {
-        int len = i + 1;
-        char buf[128];
-        PyOS_snprintf(buf, sizeof(buf),
-                      "free %d-sized PyTupleObject", len);
-        size_t size = _PyType_PreHeaderSize(type) + _PyObject_VAR_SIZE(type, len);
-        _PyDebugAllocatorStats(out, buf, _Py_FREELIST_SIZE(tuples[i]), size);
-    }
 }

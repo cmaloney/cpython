@@ -313,6 +313,30 @@ decref_freed_object(PyObject *self, PyObject *Py_UNUSED(args))
 
     Py_RETURN_NONE;
 }
+
+
+static PyObject *
+decref_object_on_freelist(PyObject *self, PyObject *Py_UNUSED(args))
+{
+    PyObject *first = PyFloat_FromDouble(1.5);
+    if (first == NULL) {
+        return NULL;
+    }
+    PyObject *obj = PyFloat_FromDouble(2.5);
+    if (obj == NULL) {
+        Py_DECREF(first);
+        return NULL;
+    }
+
+    // A freelist keeps both, and links obj to first.
+    Py_DECREF(first);
+    Py_DECREF(obj);
+
+    // Py_DECREF() must call _Py_NegativeRefcount() and abort Python.
+    Py_DECREF(obj);
+
+    Py_RETURN_NONE;
+}
 #endif
 
 
@@ -395,6 +419,7 @@ static PyMethodDef test_methods[] = {
 #ifdef Py_REF_DEBUG
     {"negative_refcount", negative_refcount, METH_NOARGS},
     {"decref_freed_object", decref_freed_object, METH_NOARGS},
+    {"decref_object_on_freelist", decref_object_on_freelist, METH_NOARGS},
 #endif
     {"clear_managed_dict", clear_managed_dict, METH_O, NULL},
     {"is_uniquely_referenced", is_uniquely_referenced, METH_O},

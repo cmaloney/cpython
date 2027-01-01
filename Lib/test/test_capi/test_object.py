@@ -322,6 +322,20 @@ class CAPITest(unittest.TestCase):
         """
         self.check_negative_refcount(code)
 
+    @unittest.skipUnless(hasattr(_testcapi, 'decref_object_on_freelist'),
+                         'need _testcapi.decref_object_on_freelist()')
+    @support.skip_if_sanitizer("use after free on purpose",
+                               address=True, memory=True, ub=True)
+    def test_decref_object_on_freelist(self):
+        code = """
+            import _testcapi
+            from test import support
+
+            with support.SuppressCrashReport():
+                _testcapi.decref_object_on_freelist()
+        """
+        self.check_negative_refcount(code)
+
     @support.requires_resource('cpu')
     def test_decref_delayed(self):
         # gh-130519: Test that _PyObject_XDecRefDelayed() and QSBR code path
