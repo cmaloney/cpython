@@ -760,7 +760,7 @@ Formatter Objects
       .. versionchanged:: 3.9
          The ``default_msec_format`` can be ``None``.
 
-   .. method:: formatException(exc_info)
+   .. method:: formatException(ei)
 
       Formats the specified exception information (a standard exception tuple as
       returned by :func:`sys.exc_info`) as a string. This default implementation
@@ -919,7 +919,7 @@ wire).
    :param exc_info: An exception tuple with the current exception information,
       as returned by :func:`sys.exc_info`,
       or ``None`` if no exception information is available.
-   :type exc_info: tuple[type[BaseException], BaseException, types.TracebackType] | None
+   :type exc_info: tuple[type[BaseException], BaseException, types.TracebackType | None] | tuple[None, None, None] | None
 
    :param func: The name of the function or method
       from which the logging call was invoked.
@@ -1338,10 +1338,10 @@ functions.
 
    .. versionadded:: 3.12
 
-.. function:: makeLogRecord(attrdict)
+.. function:: makeLogRecord(dict)
 
    Creates and returns a new :class:`LogRecord` instance whose attributes are
-   defined by *attrdict*. This function is useful for taking a pickled
+   defined by *dict*. This function is useful for taking a pickled
    :class:`LogRecord` attribute dictionary, sent over a socket, and reconstituting
    it as a :class:`LogRecord` instance at the receiving end.
 

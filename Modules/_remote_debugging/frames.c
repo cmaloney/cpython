@@ -36,7 +36,7 @@ process_single_stack_chunk(
         return -1;
     }
 
-    if (_Py_RemoteDebug_PagedReadRemoteMemory(&unwinder->handle, chunk_addr, current_size, this_chunk) < 0) {
+    if (_Py_RemoteDebug_ReadRemoteMemory(&unwinder->handle, chunk_addr, current_size, this_chunk) < 0) {
         PyMem_RawFree(this_chunk);
         set_exception_cause(unwinder, PyExc_RuntimeError, "Failed to read stack chunk");
         return -1;
@@ -65,7 +65,7 @@ process_single_stack_chunk(
         }
         this_chunk = tmp;
 
-        if (_Py_RemoteDebug_PagedReadRemoteMemory(&unwinder->handle, chunk_addr, actual_size, this_chunk) < 0) {
+        if (_Py_RemoteDebug_ReadRemoteMemory(&unwinder->handle, chunk_addr, actual_size, this_chunk) < 0) {
             PyMem_RawFree(this_chunk);
             set_exception_cause(unwinder, PyExc_RuntimeError, "Failed to reread stack chunk with correct size");
             return -1;
@@ -274,7 +274,6 @@ process_frame_chain(
     FrameWalkContext *ctx)
 {
     uintptr_t frame_addr = ctx->frame_addr;
-    uintptr_t prev_frame_addr = 0;
     uintptr_t last_frame_addr = 0;
     size_t frame_count = 0;
 
@@ -293,6 +292,14 @@ process_frame_chain(
             return -1;
         }
         assert(frame_count <= MAX_FRAME_CHAIN_DEPTH);
+
+        // The base frame is a sentinel with previous == NULL: reaching it is
+        // enough, no need to read it. Still read it when it is the GC frame
+        // so the <GC> marker gets emitted.
+        if (frame_addr == ctx->base_frame_addr
+                && !(unwinder->gc && frame_addr == ctx->gc_frame)) {
+            break;
+        }
 
         if (ctx->chunks && ctx->chunks->count > 0) {
             parse_result = parse_frame_from_chunks(
@@ -343,7 +350,7 @@ parsed_frame:
         }
         if (extra_frame) {
             PyObject *extra_frame_info = make_frame_info(
-                unwinder, _Py_LATIN1_CHR('~'), Py_None, extra_frame, Py_None);
+                unwinder, _Py_LATIN1_CHR('~'), Py_None, extra_frame, Py_None, Py_None);
             if (extra_frame_info == NULL) {
                 Py_XDECREF(frame);
                 return -1;
@@ -361,14 +368,6 @@ parsed_frame:
             Py_DECREF(extra_frame_info);
         }
         if (frame) {
-            if (prev_frame_addr && frame_addr != prev_frame_addr) {
-                const char *f = "Broken frame chain: expected frame at 0x%lx, got 0x%lx";
-                PyErr_Format(PyExc_RuntimeError, f, prev_frame_addr, frame_addr);
-                Py_DECREF(frame);
-                set_exception_cause(unwinder, PyExc_RuntimeError, "Frame chain consistency check failed");
-                return -1;
-            }
-
             if (PyList_Append(ctx->frame_info, frame) < 0) {
                 Py_DECREF(frame);
                 set_exception_cause(unwinder, PyExc_RuntimeError, "Failed to append frame");
@@ -386,7 +385,6 @@ parsed_frame:
             break;
         }
 
-        prev_frame_addr = next_frame_addr;
         frame_addr = next_frame_addr;
     }
 
@@ -419,7 +417,6 @@ int
 clear_last_profiled_frames(RemoteUnwinderObject *unwinder)
 {
     uintptr_t current_interp = unwinder->interpreter_addr;
-    const size_t MAX_INTERPRETERS = 256;
     size_t interp_count = 0;
 
     while (current_interp != 0 && interp_count < MAX_INTERPRETERS) {
