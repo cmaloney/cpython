@@ -233,12 +233,10 @@ PyBytes_FromString(const char *str)
 }
 
 
-/* Write prefix and the digits of value into the writer at s, where prealloc
-   bytes are already reserved. conv is 'd', 'x' or 'X'. */
-static inline char *
-bytes_write_int(PyBytesWriter *writer, char *s, Py_ssize_t prealloc,
-                const char *prefix, uintmax_t value, char conv,
-                Py_ssize_t precision)
+/* Append prefix and the digits of value. conv is 'd', 'x' or 'X'. */
+static inline int
+byteswriter_write_int(PyBytesWriter *writer, const char *prefix,
+                      uintmax_t value, char conv, Py_ssize_t precision)
 {
     const char *digits = conv == 'X' ? "0123456789ABCDEF" : Py_hexdigits;
     unsigned int base = conv == 'd' ? 10 : 16;
@@ -248,49 +246,33 @@ bytes_write_int(PyBytesWriter *writer, char *s, Py_ssize_t prealloc,
     }
     ndigits = Py_MAX(ndigits, precision);
 
-    Py_ssize_t prefix_len = strlen(prefix);
-    if (prefix_len + ndigits > prealloc) {
-        s = PyBytesWriter_GrowAndUpdatePointer(
-            writer, prefix_len + ndigits - prealloc, s);
-        if (s == NULL) {
-            return NULL;
-        }
+    if (PyBytesWriter_WriteBytes(writer, prefix, -1) < 0
+        || PyBytesWriter_Grow(writer, ndigits) < 0)
+    {
+        return -1;
     }
-    memcpy(s, prefix, prefix_len);
-    s += prefix_len;
-    for (Py_ssize_t i = ndigits; i-- > 0; value /= base) {
-        s[i] = digits[value % base];
+    char *end = _PyBytesWriter_GetData(writer) + writer->size;
+    for (; ndigits; ndigits--, value /= base) {
+        *--end = digits[value % base];
     }
-    return s + ndigits;
+    return 0;
 }
 
-static char*
-bytes_fromformat(PyBytesWriter *writer, Py_ssize_t writer_pos,
-                 const char *format, va_list vargs)
+static int
+bytes_fromformat(PyBytesWriter *writer, const char *format, va_list vargs)
 {
-    char *s = (char*)PyBytesWriter_GetData(writer) + writer_pos;
-
-#define WRITE_BYTES(str, len_expr) \
-    do { \
-        size_t _len = (len_expr); \
-        size_t _prealloc = (f - p + 1); \
-        if (_len > _prealloc) { \
-            s = PyBytesWriter_GrowAndUpdatePointer(writer, _len - _prealloc, s); \
-            if (s == NULL) { \
-                return NULL; \
-            } \
-        } \
-        memcpy(s, (str), _len); \
-        s += _len; \
-    } while (0)
-
     for (const char *f = format; *f; f++) {
+        const char *p = f;
         if (*f != '%') {
-            *s++ = *f;
+            while (f[1] && f[1] != '%') {
+                f++;
+            }
+            if (PyBytesWriter_WriteBytes(writer, p, f - p + 1) < 0) {
+                return -1;
+            }
             continue;
         }
-
-        const char *p = f++;
+        f++;
 
         /* ignore the width (ex: 10 in "%10s") */
         while (Py_ISDIGIT(*f))
@@ -325,7 +307,7 @@ bytes_fromformat(PyBytesWriter *writer, Py_ssize_t writer_pos,
             ++f;
         }
 
-        Py_ssize_t len;
+        int res;
 
         switch (*f) {
         case 'c':
@@ -335,9 +317,10 @@ bytes_fromformat(PyBytesWriter *writer, Py_ssize_t writer_pos,
                 PyErr_SetString(PyExc_OverflowError,
                                 "PyBytes_FromFormatV(): %c format "
                                 "expects an integer in range [0; 255]");
-                return NULL;
+                return -1;
             }
-            *s++ = (unsigned char)c;
+            unsigned char ch = (unsigned char)c;
+            res = PyBytesWriter_WriteBytes(writer, &ch, 1);
             break;
         }
 
@@ -347,12 +330,9 @@ bytes_fromformat(PyBytesWriter *writer, Py_ssize_t writer_pos,
             intmax_t value = longflag ? va_arg(vargs, long)
                              : size_tflag ? va_arg(vargs, Py_ssize_t)
                              : va_arg(vargs, int);
-            s = bytes_write_int(writer, s, f - p + 1, value < 0 ? "-" : "",
-                                value < 0 ? 0 - (uintmax_t)value
-                                          : (uintmax_t)value, 'd', 0);
-            if (s == NULL) {
-                return NULL;
-            }
+            res = byteswriter_write_int(writer, value < 0 ? "-" : "",
+                                        value < 0 ? 0 - (uintmax_t)value
+                                                  : (uintmax_t)value, 'd', 0);
             break;
         }
 
@@ -361,37 +341,24 @@ bytes_fromformat(PyBytesWriter *writer, Py_ssize_t writer_pos,
             uintmax_t value = longflag ? va_arg(vargs, unsigned long)
                               : size_tflag ? va_arg(vargs, size_t)
                               : va_arg(vargs, unsigned int);
-            s = bytes_write_int(writer, s, f - p + 1, "", value, 'd', 0);
-            if (s == NULL) {
-                return NULL;
-            }
+            res = byteswriter_write_int(writer, "", value, 'd', 0);
             break;
         }
 
         case 'x':
-            s = bytes_write_int(writer, s, f - p + 1, "",
-                                va_arg(vargs, unsigned int), 'x', 0);
-            if (s == NULL) {
-                return NULL;
-            }
+            res = byteswriter_write_int(writer, "",
+                                        va_arg(vargs, unsigned int), 'x', 0);
             break;
 
         case 's':
         {
             const char *str = va_arg(vargs, const char*);
-            if (prec == 0) {
-                len = strlen(str);
-            }
-            else {
+            Py_ssize_t len = -1;
+            if (prec != 0) {
                 const char *end = memchr(str, 0, prec);
-                if (end != NULL) {
-                    len = (end - str);
-                }
-                else {
-                    len = (size_t)prec;
-                }
+                len = end != NULL ? end - str : prec;
             }
-            WRITE_BYTES(str, len);
+            res = PyBytesWriter_WriteBytes(writer, str, len);
             break;
         }
 
@@ -400,54 +367,45 @@ bytes_fromformat(PyBytesWriter *writer, Py_ssize_t writer_pos,
             uintptr_t value = (uintptr_t)va_arg(vargs, void*);
 #ifdef MS_WINDOWS
             // Like printf("%p") there: every digit, in upper case.
-            s = bytes_write_int(writer, s, f - p + 1, "0x", value, 'X',
-                                2 * sizeof(void*));
+            res = byteswriter_write_int(writer, "0x", value, 'X',
+                                        2 * sizeof(void*));
 #else
-            s = bytes_write_int(writer, s, f - p + 1, "0x", value, 'x', 0);
+            res = byteswriter_write_int(writer, "0x", value, 'x', 0);
 #endif
-            if (s == NULL) {
-                return NULL;
-            }
             break;
         }
 
         case '%':
-            *s++ = '%';
+            res = PyBytesWriter_WriteBytes(writer, "%", 1);
             break;
 
         default:
             // Invalid format string: copy unformatted string and exit.
-            // No need to grow the writer buffer, we already preallocated
-            // enough bytes.
-            len = strlen(p);
-            memcpy(s, p, len);
-            s += len;
-            return s;
+            return PyBytesWriter_WriteBytes(writer, p, -1);
+        }
+        if (res < 0) {
+            return -1;
         }
     }
 
-    return s;
-
-#undef WRITE_BYTES
+    return 0;
 }
 
 
 PyObject *
 PyBytes_FromFormatV(const char *format, va_list vargs)
 {
-    Py_ssize_t alloc = strlen(format);
-    PyBytesWriter *writer = PyBytesWriter_Create(alloc);
+    PyBytesWriter *writer = PyBytesWriter_Create(0);
     if (writer == NULL) {
         return NULL;
     }
 
-    char *s = bytes_fromformat(writer, 0, format, vargs);
-    if (s == NULL) {
+    if (bytes_fromformat(writer, format, vargs) < 0) {
         PyBytesWriter_Discard(writer);
         return NULL;
     }
 
-    return PyBytesWriter_FinishWithPointer(writer, s);
+    return PyBytesWriter_Finish(writer);
 }
 
 
@@ -4253,28 +4211,21 @@ PyBytesWriter_WriteBytes(PyBytesWriter *writer,
 int
 PyBytesWriter_Format(PyBytesWriter *writer, const char *format, ...)
 {
-    Py_ssize_t pos = writer->size;
-    Py_ssize_t old_pos = pos;
-    if (PyBytesWriter_Grow(writer, strlen(format)) < 0) {
-        return -1;
-    }
+    Py_ssize_t old_size = writer->size;
 
     va_list vargs;
     va_start(vargs, format);
-    char *buf = bytes_fromformat(writer, pos, format, vargs);
+    int res = bytes_fromformat(writer, format, vargs);
     va_end(vargs);
 
-    if (buf == NULL) {
+    if (res < 0) {
         // On error, reset the writer to its previous state (undo any write)
-        writer->size = old_pos;
+        writer->size = old_size;
 #ifdef Py_DEBUG
         byteswriter_write_canary_byte(writer);
 #endif
-        return -1;
     }
-
-    Py_ssize_t size = buf - _PyBytesWriter_GetData(writer);
-    return PyBytesWriter_Resize(writer, size);
+    return res;
 }
 
 
