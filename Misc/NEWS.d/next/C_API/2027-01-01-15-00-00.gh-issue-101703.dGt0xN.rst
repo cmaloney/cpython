@@ -1,0 +1,3 @@
+Fix :c:func:`PyBytes_FromFormat` and :c:func:`PyBytes_FromFormatV` to format a
+``NULL`` pointer with ``%p`` as ``0x0`` instead of ``0x(nil)`` when Python is
+built with glibc.

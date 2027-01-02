@@ -237,12 +237,8 @@ static char*
 bytes_fromformat(PyBytesWriter *writer, Py_ssize_t writer_pos,
                  const char *format, va_list vargs)
 {
-    /* Longest 64-bit pointer representation:
-       "0xffffffffffffffff\0" (19 bytes).
-
-       Longest 64-bit "%p" with "0x" prefix: len(hex(2**64-1)+'\0') = 19.
-    */
-    char buffer[21];
+    char buffer[_Py_MAX_INTMAX_CHARS];
+    char *buffer_end = buffer + sizeof(buffer);
 
     char *s = (char*)PyBytesWriter_GetData(writer) + writer_pos;
 
@@ -258,20 +254,6 @@ bytes_fromformat(PyBytesWriter *writer, Py_ssize_t writer_pos,
         } \
         memcpy(s, (str), _len); \
         s += _len; \
-    } while (0)
-
-    /* Format an integer with the same code as bytes % int. */
-#define WRITE_INT(obj_expr, base, alternate) \
-    do { \
-        PyObject *_obj = (obj_expr); \
-        if (_obj == NULL) { \
-            return NULL; \
-        } \
-        s = _PyLong_FormatBytesWriter(writer, s, _obj, (base), (alternate)); \
-        Py_DECREF(_obj); \
-        if (s == NULL) { \
-            return NULL; \
-        } \
     } while (0)
 
     for (const char *f = format; *f; f++) {
@@ -332,39 +314,38 @@ bytes_fromformat(PyBytesWriter *writer, Py_ssize_t writer_pos,
         }
 
         case 'd':
-            if (longflag) {
-                WRITE_INT(PyLong_FromLong(va_arg(vargs, long)), 10, 0);
+        case 'i':
+        {
+            intmax_t value = longflag ? va_arg(vargs, long)
+                             : size_tflag ? va_arg(vargs, Py_ssize_t)
+                             : va_arg(vargs, int);
+            char *digits = _Py_WriteDigits(
+                buffer_end, value < 0 ? 0 - (uintmax_t)value : (uintmax_t)value,
+                10, 0);
+            if (value < 0) {
+                *--digits = '-';
             }
-            else if (size_tflag) {
-                WRITE_INT(PyLong_FromSsize_t(va_arg(vargs, Py_ssize_t)), 10, 0);
-            }
-            else {
-                WRITE_INT(PyLong_FromLong(va_arg(vargs, int)), 10, 0);
-            }
+            WRITE_BYTES(digits, buffer_end - digits);
             break;
+        }
 
         case 'u':
-            if (longflag) {
-                WRITE_INT(PyLong_FromUnsignedLong(va_arg(vargs, unsigned long)),
-                          10, 0);
-            }
-            else if (size_tflag) {
-                WRITE_INT(PyLong_FromSize_t(va_arg(vargs, size_t)), 10, 0);
-            }
-            else {
-                WRITE_INT(PyLong_FromUnsignedLong(va_arg(vargs, unsigned int)),
-                          10, 0);
-            }
+        {
+            uintmax_t value = longflag ? va_arg(vargs, unsigned long)
+                              : size_tflag ? va_arg(vargs, size_t)
+                              : va_arg(vargs, unsigned int);
+            char *digits = _Py_WriteDigits(buffer_end, value, 10, 0);
+            WRITE_BYTES(digits, buffer_end - digits);
             break;
-
-        case 'i':
-            WRITE_INT(PyLong_FromLong(va_arg(vargs, int)), 10, 0);
-            break;
+        }
 
         case 'x':
-            WRITE_INT(PyLong_FromUnsignedLong((unsigned int)va_arg(vargs, int)),
-                      16, 0);
+        {
+            char *digits = _Py_WriteDigits(buffer_end,
+                                           va_arg(vargs, unsigned int), 16, 0);
+            WRITE_BYTES(digits, buffer_end - digits);
             break;
+        }
 
         case 's':
         {
@@ -386,20 +367,22 @@ bytes_fromformat(PyBytesWriter *writer, Py_ssize_t writer_pos,
         }
 
         case 'p':
-            len = sprintf(buffer, "%p", va_arg(vargs, void*));
-            assert(1 <= len && len < (Py_ssize_t)sizeof(buffer));
-            /* %p is ill-defined:  ensure leading 0x. */
-            if (buffer[1] == 'X') {
-                buffer[1] = 'x';
+        {
+            uintptr_t value = (uintptr_t)va_arg(vargs, void*);
+#ifdef MS_WINDOWS
+            // Like printf("%p") there: every digit, in upper case.
+            char *digits = _Py_WriteDigits(buffer_end, value, 16, 1);
+            while (buffer_end - digits < 2 * (Py_ssize_t)sizeof(void*)) {
+                *--digits = '0';
             }
-            else if (buffer[1] != 'x') {
-                memmove(buffer + 2, buffer, len + 1);
-                buffer[0] = '0';
-                buffer[1] = 'x';
-                len += 2;
-            }
-            WRITE_BYTES(buffer, len);
+#else
+            char *digits = _Py_WriteDigits(buffer_end, value, 16, 0);
+#endif
+            *--digits = 'x';
+            *--digits = '0';
+            WRITE_BYTES(digits, buffer_end - digits);
             break;
+        }
 
         case '%':
             *s++ = '%';
@@ -418,7 +401,6 @@ bytes_fromformat(PyBytesWriter *writer, Py_ssize_t writer_pos,
 
     return s;
 
-#undef WRITE_INT
 #undef WRITE_BYTES
 }
 
