@@ -240,8 +240,9 @@ byteswriter_write_int(PyBytesWriter *writer, const char *prefix,
 {
     const char *digits = conv == 'X' ? "0123456789ABCDEF" : Py_hexdigits;
     unsigned int base = conv == 'd' ? 10 : 16;
+    // Divide by constants: a 64-bit division by a variable is slow.
     Py_ssize_t ndigits = 1;
-    for (uintmax_t v = value / base; v; v /= base) {
+    for (uintmax_t v = value; v >= base; v = base == 10 ? v / 10 : v / 16) {
         ndigits++;
     }
     ndigits = Py_MAX(ndigits, precision);
@@ -252,8 +253,10 @@ byteswriter_write_int(PyBytesWriter *writer, const char *prefix,
         return -1;
     }
     char *end = _PyBytesWriter_GetData(writer) + writer->size;
-    for (; ndigits; ndigits--, value /= base) {
-        *--end = digits[value % base];
+    for (; ndigits; ndigits--) {
+        uintmax_t rest = base == 10 ? value / 10 : value / 16;
+        *--end = digits[value - rest * base];
+        value = rest;
     }
     return 0;
 }
