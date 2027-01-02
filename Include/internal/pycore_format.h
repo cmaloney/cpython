@@ -21,18 +21,6 @@ extern "C" {
 #define F_ALT   (1<<3)
 #define F_ZERO  (1<<4)
 
-/* Write the digits of value ending just before end; return their start. */
-static inline char *
-_Py_WriteDigits(char *end, uintmax_t value, unsigned int base, int upper)
-{
-    const char *digits = upper ? "0123456789ABCDEF" : "0123456789abcdef";
-    do {
-        *--end = digits[value % base];
-        value /= base;
-    } while (value);
-    return end;
-}
-
 #ifdef __cplusplus
 }
 #endif

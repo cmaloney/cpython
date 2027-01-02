@@ -233,13 +233,41 @@ PyBytes_FromString(const char *str)
 }
 
 
+/* Write prefix and the digits of value into the writer at s, where prealloc
+   bytes are already reserved. conv is 'd', 'x' or 'X'. */
+static inline char *
+bytes_write_int(PyBytesWriter *writer, char *s, Py_ssize_t prealloc,
+                const char *prefix, uintmax_t value, char conv,
+                Py_ssize_t precision)
+{
+    const char *digits = conv == 'X' ? "0123456789ABCDEF" : Py_hexdigits;
+    unsigned int base = conv == 'd' ? 10 : 16;
+    Py_ssize_t ndigits = 1;
+    for (uintmax_t v = value / base; v; v /= base) {
+        ndigits++;
+    }
+    ndigits = Py_MAX(ndigits, precision);
+
+    Py_ssize_t prefix_len = strlen(prefix);
+    if (prefix_len + ndigits > prealloc) {
+        s = PyBytesWriter_GrowAndUpdatePointer(
+            writer, prefix_len + ndigits - prealloc, s);
+        if (s == NULL) {
+            return NULL;
+        }
+    }
+    memcpy(s, prefix, prefix_len);
+    s += prefix_len;
+    for (Py_ssize_t i = ndigits; i-- > 0; value /= base) {
+        s[i] = digits[value % base];
+    }
+    return s + ndigits;
+}
+
 static char*
 bytes_fromformat(PyBytesWriter *writer, Py_ssize_t writer_pos,
                  const char *format, va_list vargs)
 {
-    char buffer[_Py_MAX_INTMAX_CHARS];
-    char *buffer_end = buffer + sizeof(buffer);
-
     char *s = (char*)PyBytesWriter_GetData(writer) + writer_pos;
 
 #define WRITE_BYTES(str, len_expr) \
@@ -319,13 +347,12 @@ bytes_fromformat(PyBytesWriter *writer, Py_ssize_t writer_pos,
             intmax_t value = longflag ? va_arg(vargs, long)
                              : size_tflag ? va_arg(vargs, Py_ssize_t)
                              : va_arg(vargs, int);
-            char *digits = _Py_WriteDigits(
-                buffer_end, value < 0 ? 0 - (uintmax_t)value : (uintmax_t)value,
-                10, 0);
-            if (value < 0) {
-                *--digits = '-';
+            s = bytes_write_int(writer, s, f - p + 1, value < 0 ? "-" : "",
+                                value < 0 ? 0 - (uintmax_t)value
+                                          : (uintmax_t)value, 'd', 0);
+            if (s == NULL) {
+                return NULL;
             }
-            WRITE_BYTES(digits, buffer_end - digits);
             break;
         }
 
@@ -334,18 +361,20 @@ bytes_fromformat(PyBytesWriter *writer, Py_ssize_t writer_pos,
             uintmax_t value = longflag ? va_arg(vargs, unsigned long)
                               : size_tflag ? va_arg(vargs, size_t)
                               : va_arg(vargs, unsigned int);
-            char *digits = _Py_WriteDigits(buffer_end, value, 10, 0);
-            WRITE_BYTES(digits, buffer_end - digits);
+            s = bytes_write_int(writer, s, f - p + 1, "", value, 'd', 0);
+            if (s == NULL) {
+                return NULL;
+            }
             break;
         }
 
         case 'x':
-        {
-            char *digits = _Py_WriteDigits(buffer_end,
-                                           va_arg(vargs, unsigned int), 16, 0);
-            WRITE_BYTES(digits, buffer_end - digits);
+            s = bytes_write_int(writer, s, f - p + 1, "",
+                                va_arg(vargs, unsigned int), 'x', 0);
+            if (s == NULL) {
+                return NULL;
+            }
             break;
-        }
 
         case 's':
         {
@@ -371,16 +400,14 @@ bytes_fromformat(PyBytesWriter *writer, Py_ssize_t writer_pos,
             uintptr_t value = (uintptr_t)va_arg(vargs, void*);
 #ifdef MS_WINDOWS
             // Like printf("%p") there: every digit, in upper case.
-            char *digits = _Py_WriteDigits(buffer_end, value, 16, 1);
-            while (buffer_end - digits < 2 * (Py_ssize_t)sizeof(void*)) {
-                *--digits = '0';
-            }
+            s = bytes_write_int(writer, s, f - p + 1, "0x", value, 'X',
+                                2 * sizeof(void*));
 #else
-            char *digits = _Py_WriteDigits(buffer_end, value, 16, 0);
+            s = bytes_write_int(writer, s, f - p + 1, "0x", value, 'x', 0);
 #endif
-            *--digits = 'x';
-            *--digits = '0';
-            WRITE_BYTES(digits, buffer_end - digits);
+            if (s == NULL) {
+                return NULL;
+            }
             break;
         }
 
